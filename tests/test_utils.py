@@ -62,3 +62,16 @@ def test_parse_anything_invalid(invalid):
     """tests for invalid input to utils.parse_anything()"""
     with pytest.raises(ValueError):
         parse_anything(invalid)
+
+
+def test_parse_anything_with_replaced_parser(monkeypatch):
+    """a replaced Parser should be used, but only until it is put back"""
+
+    class Replacement:
+        def parse(self, *_):
+            return "replaced"
+
+    with monkeypatch.context() as context:
+        context.setattr("mwparserfromhell.parser.Parser", Replacement)
+        assert parse_anything("a") == "replaced"
+    assert parse_anything("a") == "a"
