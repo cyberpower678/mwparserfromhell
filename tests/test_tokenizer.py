@@ -235,6 +235,11 @@ def test_out_of_memory():
         check("<a b='c")
         # Failed routes are remembered, without which this has other tokens
         check("=''a'''")
+        # Gives up at once instead of trying the same routes again and again
+        check("{|\\n" * 32)
+        check("[[a|" * 45 + "]]" * 45 + "<b " * 40)
+        # Names that are not ASCII need memory to be compared
+        check("<\\u00e4>b</\\u00c4></\\u00e4><li\\u00e4>c")
         # Too long for a new buffer, so it has to grow
         for text in "[{}:b c]", "{}:b", "</{}>", "<pre>a</{}></pre>":
             check(text.format("a" * 33))
@@ -278,6 +283,64 @@ def test_usable_after_interrupt():
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, handler)
     assert tokenizer.tokenize("a") == [tokens.Text(text="a")]
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_nested_memory():
+    """Regression test: a page with many tokens in a deep nest must not need memory
+    for all of them at each level.
+    """
+    assert CTokenizer is not None
+    tracemalloc = pytest.importorskip("tracemalloc")
+    text = "<b>" * 90 + "{{a}}" * 50000 + "</b>" * 90
+    tracemalloc.start()
+    try:
+        CTokenizer().tokenize(text)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 100e6
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{{a|b}}" * 10000,
+        "<ref>a " * 1000,
+        "<b " * 1000,
+        "<!-- a" * 1000,
+        "http://a" + "<!--" * 1000,
+        "<nowiki>a&lt; " * 200,
+        "<nowiki>" + "&lt;" * 20000 + "</nowiki>",
+        "<nowiki>" + "</" * 5000,
+    ],
+    ids=[
+        "templates",
+        "open tags",
+        "unfinished tags",
+        "open comments",
+        "open comments in a link",
+        "open nowiki",
+        "long nowiki",
+        "unfinished ends of nowiki",
+    ],
+)
+def test_gives_way(text):
+    """Regression test: signals and other threads must get their turn while a long or a
+    slow page is tokenized.
+
+    They do whenever the C tokenizer calls a Python function, which a profiler can see.
+    Nothing else in here calls one.
+    """
+    assert CTokenizer is not None
+    events = []
+    sys.setprofile(lambda frame, event, arg: events.append(event))
+    try:
+        CTokenizer().tokenize(text)
+    finally:
+        sys.setprofile(None)
+    assert events.count("call") >= 10
 
 
 def test_many_heading_ends():

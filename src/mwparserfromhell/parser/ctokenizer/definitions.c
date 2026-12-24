@@ -21,6 +21,9 @@ SOFTWARE.
 */
 
 #include "definitions.h"
+#include "textbuffer.h"
+
+#define MAX_NAME_SIZE 15 // Length of the longest tag name below
 
 /*
     This file should be kept up to date with mwparserfromhell/definitions.py.
@@ -127,30 +130,51 @@ unicode_to_lcase_ascii(PyObject *input, const char **string)
 }
 
 /*
-    Return whether a PyUnicodeObject is in a list of lowercase ASCII strings,
-    or -1 with an exception set if that could not be determined. The functions
-    below do the same.
+    Return whether a name in the input is in a list of lowercase ASCII strings, or -1
+    with an exception set if that could not be determined. The functions below that take
+    a name do the same.
 */
 static int
-unicode_in_string_list(PyObject *input, const char **list)
+name_in_string_list(const TokenizerInput *text,
+                    const Textbuffer *name,
+                    const char **list)
 {
-    const char *string;
-    PyObject *temp = unicode_to_lcase_ascii(input, &string);
+    char ascii[MAX_NAME_SIZE + 1];
+    const char *string = ascii;
+    PyObject *temp = NULL;
+    Py_ssize_t i;
     int retval = 0;
 
-    if (!temp) {
-        return PyErr_Occurred() ? -1 : 0;
+    if (name->length > MAX_NAME_SIZE) {
+        return 0;
     }
-
-    while (*list) {
-        if (!strcmp(*(list++), string)) {
-            retval = 1;
-            goto end;
+    for (i = 0; i < name->length; i++) {
+        Py_UCS4 this = PyUnicode_READ(text->kind, text->data, name->start + i);
+        if (this >= 128) {
+            break;
+        }
+        ascii[i] = (char) Py_TOLOWER(this);
+    }
+    ascii[i] = '\0';
+    if (i < name->length) {
+        // Some other characters are ASCII in lowercase, so this still has to be tried
+        PyObject *input = Textbuffer_render(name, text);
+        if (!input) {
+            return -1;
+        }
+        temp = unicode_to_lcase_ascii(input, &string);
+        Py_DECREF(input);
+        if (!temp) {
+            return PyErr_Occurred() ? -1 : 0;
         }
     }
-
-end:
-    Py_DECREF(temp);
+    for (; *list; list++) {
+        if (!strcmp(*list, string)) {
+            retval = 1;
+            break;
+        }
+    }
+    Py_XDECREF(temp);
     return retval;
 }
 
@@ -158,9 +182,9 @@ end:
     Return if the given tag's contents should be passed to the parser.
 */
 int
-is_parsable(PyObject *tag)
+is_parsable(const TokenizerInput *text, const Textbuffer *name)
 {
-    int blacklisted = unicode_in_string_list(tag, PARSER_BLACKLIST);
+    int blacklisted = name_in_string_list(text, name, PARSER_BLACKLIST);
 
     return blacklisted < 0 ? -1 : !blacklisted;
 }
@@ -169,29 +193,32 @@ is_parsable(PyObject *tag)
     Return whether or not the given tag can exist without a close tag.
 */
 int
-is_single(PyObject *tag)
+is_single(const TokenizerInput *text, const Textbuffer *name)
 {
-    return unicode_in_string_list(tag, SINGLE);
+    return name_in_string_list(text, name, SINGLE);
 }
 
 /*
     Return whether or not the given tag must exist without a close tag.
 */
 int
-is_single_only(PyObject *tag)
+is_single_only(const TokenizerInput *text, const Textbuffer *name)
 {
-    return unicode_in_string_list(tag, SINGLE_ONLY);
+    return name_in_string_list(text, name, SINGLE_ONLY);
 }
 
 /*
-    Return whether the given scheme is valid for external links.
+    Return whether the given scheme, in lowercase, is valid for external links.
 */
 int
-is_scheme(PyObject *scheme, int slashes)
+is_scheme(const char *scheme, int slashes)
 {
-    if (slashes) {
-        return unicode_in_string_list(scheme, URI_SCHEMES);
-    } else {
-        return unicode_in_string_list(scheme, URI_SCHEMES_AUTHORITY_OPTIONAL);
+    const char **list = slashes ? URI_SCHEMES : URI_SCHEMES_AUTHORITY_OPTIONAL;
+
+    for (; *list; list++) {
+        if (!strcmp(*list, scheme)) {
+            return 1;
+        }
     }
+    return 0;
 }

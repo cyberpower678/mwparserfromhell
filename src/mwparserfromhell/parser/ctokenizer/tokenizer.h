@@ -24,6 +24,7 @@ SOFTWARE.
 
 #include "common.h"
 #include "textbuffer.h"
+#include "tokens.h"
 
 /* Functions */
 

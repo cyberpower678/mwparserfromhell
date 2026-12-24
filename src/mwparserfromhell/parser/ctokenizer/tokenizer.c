@@ -31,8 +31,8 @@ char **entitydefs;
 
 PyObject *NOARGS;
 PyObject *definitions;
-
-static PyObject *ParserError;
+PyObject *ParserError;
+PyObject *do_nothing;
 
 /*
     Create a new tokenizer object.
@@ -59,16 +59,7 @@ dealloc_tokenizer_text(TokenizerInput *text)
 static void
 Tokenizer_dealloc(Tokenizer *self)
 {
-    Stack *this = self->topstack, *next;
     dealloc_tokenizer_text(&self->text);
-
-    while (this) {
-        Py_DECREF(this->stack);
-        Textbuffer_dealloc(this->textbuffer);
-        next = this->next;
-        free(this);
-        this = next;
-    }
     Py_TYPE(self)->tp_free((PyObject *) self);
 }
 
@@ -97,7 +88,7 @@ Tokenizer_init(Tokenizer *self, PyObject *args, PyObject *kwds)
         return -1;
     }
     init_tokenizer_text(&self->text);
-    self->topstack = NULL;
+    self->topstack = self->unused = self->allocated = NULL;
     self->head = self->global = self->depth = 0;
     self->route_context = self->route_state = 0;
     self->bad_routes = NULL;
@@ -125,14 +116,59 @@ load_tokenizer_text(TokenizerInput *text, PyObject *input)
 }
 
 /*
+    Return a list of token objects for the tokens in a stack.
+*/
+static PyObject *
+create_objects(Tokenizer *self, Stack *stack)
+{
+    // Without memory for its items, a list that starts with a size can crash
+    // free-threaded Python
+    PyObject *list = PyList_New(0), *object;
+    Py_ssize_t i;
+
+    for (i = 0; list && i < stack->size; i++) {
+        object = Token_to_object(&stack->tokens[i], &self->text);
+        if (!object || PyList_Append(list, object)) {
+            Py_CLEAR(list);
+        }
+        Py_XDECREF(object);
+    }
+    return list;
+}
+
+/*
+    Free the memory that only parsing needed, before the result takes its own.
+*/
+static void
+free_spare_memory(Tokenizer *self, Stack *result)
+{
+    Stack *stack;
+    Token *tokens;
+
+    for (stack = self->unused; stack; stack = stack->next) {
+        free(stack->tokens);
+        stack->tokens = NULL;
+        stack->capacity = 0;
+    }
+    if (result->size > 0) {
+        tokens = realloc(result->tokens, result->size * sizeof(Token));
+        if (tokens) {
+            result->tokens = tokens;
+            result->capacity = result->size;
+        }
+    }
+}
+
+/*
     Build a list of tokens from a string of wikicode and return it.
 */
 static PyObject *
 tokenize_input(Tokenizer *self, PyObject *args)
 {
-    PyObject *input, *tokens;
+    PyObject *input, *result = NULL;
+    Stack *stack;
     unsigned long long context = 0;
-    int skip_style_tags = 0, unfinished;
+    int skip_style_tags = 0;
 
     if (PyArg_ParseTuple(args, "U|Kp", &input, &context, &skip_style_tags)) {
         Py_INCREF(input);
@@ -161,36 +197,27 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->skip_style_tags = skip_style_tags;
     self->bad_routes = NULL;
     self->forgot_route = 0;
-    RESET_ROUTE();
 
-    tokens = Tokenizer_parse(self, context, 1);
-
+    stack = Tokenizer_parse(self, context, 1);
     Tokenizer_free_bad_route_tree(self);
-    // An error leaves stacks behind, which would be in the way of the next call
-    unfinished = self->topstack != NULL;
-    while (self->topstack) {
-        Tokenizer_delete_top_of_stack(self);
-    }
-
-    if (!tokens || unfinished || self->forgot_route) {
-        Py_XDECREF(tokens);
-        if (PyErr_Occurred()) {
-            return NULL;
-        }
+    if (stack && !self->topstack && !self->forgot_route) {
+        free_spare_memory(self, stack);
+        result = create_objects(self, stack);
+    } else if (!PyErr_Occurred()) {
         if (self->forgot_route) {
             PyErr_NoMemory();
         } else if (BAD_ROUTE) {
-            RESET_ROUTE();
             PyErr_SetString(ParserError, "C tokenizer exited with BAD_ROUTE");
-        } else if (unfinished) {
+        } else if (self->topstack) {
             PyErr_SetString(ParserError,
                             "C tokenizer exited with non-empty token stack");
         } else {
             PyErr_SetString(ParserError, "C tokenizer exited unexpectedly");
         }
-        return NULL;
     }
-    return tokens;
+    RESET_ROUTE();
+    Tokenizer_free_stacks(self);
+    return result;
 }
 
 /*
@@ -264,20 +291,6 @@ load_entities(void)
 }
 
 static int
-load_tokens(void)
-{
-    PyObject *tokens;
-
-    tokens = PyImport_ImportModule("mwparserfromhell.parser.tokens");
-    if (!tokens) {
-        return -1;
-    }
-    load_tokens_from_module(tokens);
-    Py_DECREF(tokens);
-    return 0;
-}
-
-static int
 load_defs(void)
 {
     definitions = PyImport_ImportModule("mwparserfromhell.definitions");
@@ -304,6 +317,18 @@ load_exceptions(void)
     return 0;
 }
 
+static int
+load_do_nothing(void)
+{
+    PyObject *globals = PyDict_New();
+
+    if (globals) {
+        do_nothing = PyRun_String("lambda: None", Py_eval_input, globals, globals);
+        Py_DECREF(globals);
+    }
+    return do_nothing ? 0 : -1;
+}
+
 PyMODINIT_FUNC
 PyInit__tokenizer(void)
 {
@@ -326,7 +351,7 @@ PyInit__tokenizer(void)
     PyDict_SetItemString(TokenizerType.tp_dict, "USES_C", Py_True);
     NOARGS = PyTuple_New(0);
     if (!NOARGS || load_entities() || load_tokens() || load_defs() ||
-        load_exceptions()) {
+        load_exceptions() || load_do_nothing()) {
         return NULL;
     }
     return module;

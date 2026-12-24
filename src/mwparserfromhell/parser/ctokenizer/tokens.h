@@ -23,47 +23,38 @@ SOFTWARE.
 #pragma once
 
 #include "common.h"
+#include "textbuffer.h"
 
-/* Token globals */
+/* Strings that are written to tokens without being in the text */
 
-extern PyObject *Text;
+#define FOR_EACH_STRING(X)                                                             \
+    X(empty, "")                                                                       \
+    X(tag_b, "b")                                                                      \
+    X(tag_dd, "dd")                                                                    \
+    X(tag_dt, "dt")                                                                    \
+    X(tag_hr, "hr")                                                                    \
+    X(tag_i, "i")                                                                      \
+    X(tag_li, "li")                                                                    \
+    X(tag_table, "table")                                                              \
+    X(tag_td, "td")                                                                    \
+    X(tag_th, "th")                                                                    \
+    X(tag_tr, "tr")                                                                    \
+    X(markup_bold, "'''")                                                              \
+    X(markup_italics, "''")                                                            \
+    X(markup_table_open, "{|")                                                         \
+    X(markup_table_close, "|}")                                                        \
+    X(markup_row, "|-")                                                                \
+    X(markup_cell, "|")                                                                \
+    X(markup_cell_inline, "||")                                                        \
+    X(markup_header, "!")                                                              \
+    X(markup_header_inline, "!!")
 
-extern PyObject *TemplateOpen;
-extern PyObject *TemplateParamSeparator;
-extern PyObject *TemplateParamEquals;
-extern PyObject *TemplateClose;
-
-extern PyObject *ArgumentOpen;
-extern PyObject *ArgumentSeparator;
-extern PyObject *ArgumentClose;
-
-extern PyObject *WikilinkOpen;
-extern PyObject *WikilinkSeparator;
-extern PyObject *WikilinkClose;
-
-extern PyObject *ExternalLinkOpen;
-extern PyObject *ExternalLinkSeparator;
-extern PyObject *ExternalLinkClose;
-
-extern PyObject *HTMLEntityStart;
-extern PyObject *HTMLEntityNumeric;
-extern PyObject *HTMLEntityHex;
-extern PyObject *HTMLEntityEnd;
-extern PyObject *HeadingStart;
-extern PyObject *HeadingEnd;
-
-extern PyObject *CommentStart;
-extern PyObject *CommentEnd;
-
-extern PyObject *TagOpenOpen;
-extern PyObject *TagAttrStart;
-extern PyObject *TagAttrEquals;
-extern PyObject *TagAttrQuote;
-extern PyObject *TagCloseOpen;
-extern PyObject *TagCloseSelfclose;
-extern PyObject *TagOpenClose;
-extern PyObject *TagCloseClose;
+#define DECLARE_STRING(name, value) extern PyObject *str_##name;
+FOR_EACH_STRING(DECLARE_STRING)
+#undef DECLARE_STRING
 
 /* Functions */
 
-void load_tokens_from_module(PyObject *);
+int load_tokens(void);
+PyObject *Token_to_object(const Token *, const TokenizerInput *);
+void Token_clear(Token *);

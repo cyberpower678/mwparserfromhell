@@ -23,29 +23,63 @@ SOFTWARE.
 #pragma once
 
 #include "common.h"
+#include "textbuffer.h"
 
 /* Functions */
 
+int Tokenizer_count_work(Tokenizer *);
 int Tokenizer_push(Tokenizer *, uint64_t);
-int Tokenizer_push_textbuffer(Tokenizer *);
 void Tokenizer_delete_top_of_stack(Tokenizer *);
-PyObject *Tokenizer_pop(Tokenizer *);
-PyObject *Tokenizer_pop_keeping_context(Tokenizer *);
+Stack *Tokenizer_pop(Tokenizer *);
+Stack *Tokenizer_pop_keeping_context(Tokenizer *);
+void Tokenizer_discard(Tokenizer *, Stack *);
+void Tokenizer_free_stacks(Tokenizer *);
 void Tokenizer_memoize_bad_route(Tokenizer *);
 void *Tokenizer_fail_route(Tokenizer *);
 int Tokenizer_check_route(Tokenizer *, uint64_t);
 void Tokenizer_free_bad_route_tree(Tokenizer *);
 
-int Tokenizer_emit_token(Tokenizer *, PyObject *, int);
-int Tokenizer_emit_token_kwargs(Tokenizer *, PyObject *, PyObject *, int);
-int Tokenizer_emit_char(Tokenizer *, Py_UCS4);
-int Tokenizer_emit_text(Tokenizer *, const char *);
-int Tokenizer_emit_textbuffer(Tokenizer *, Textbuffer *);
-int Tokenizer_emit_all(Tokenizer *, PyObject *);
-int Tokenizer_emit_text_then_stack(Tokenizer *, const char *);
+Token *Tokenizer_add_token(Tokenizer *, TokenKind, int);
+int Tokenizer_emit_string(Tokenizer *, PyObject *);
+int Tokenizer_emit_all(Tokenizer *, Stack *);
+int Tokenizer_emit_input_then_stack(Tokenizer *, Py_ssize_t, Py_ssize_t);
 
-Py_UCS4 Tokenizer_read(Tokenizer *, Py_ssize_t);
-Py_UCS4 Tokenizer_read_backwards(Tokenizer *, Py_ssize_t);
+/* The functions below are called for every character and are here to be inlined. */
+
+/*
+    Read the value at a relative point in the wikicode, forwards.
+*/
+static inline Py_UCS4
+Tokenizer_read(const Tokenizer *self, Py_ssize_t delta)
+{
+    Py_ssize_t index = self->head + delta;
+
+    if (index >= self->text.length) {
+        return '\0';
+    }
+    return PyUnicode_READ(self->text.kind, self->text.data, index);
+}
+
+/*
+    Read the value at a relative point in the wikicode, backwards.
+*/
+static inline Py_UCS4
+Tokenizer_read_backwards(const Tokenizer *self, Py_ssize_t delta)
+{
+    if (delta > self->head) {
+        return '\0';
+    }
+    return PyUnicode_READ(self->text.kind, self->text.data, self->head - delta);
+}
+
+/*
+    Write part of the input to the current textbuffer.
+*/
+static inline int
+Tokenizer_emit_input(Tokenizer *self, Py_ssize_t start, Py_ssize_t length)
+{
+    return Textbuffer_append(&self->topstack->textbuffer, start, length);
+}
 
 /* Macros */
 
@@ -55,9 +89,13 @@ Py_UCS4 Tokenizer_read_backwards(Tokenizer *, Py_ssize_t);
     (self->topstack->ident.head == (id).head &&                                        \
      self->topstack->ident.context == (id).context)
 
-#define Tokenizer_emit(self, token)       Tokenizer_emit_token(self, token, 0)
-#define Tokenizer_emit_first(self, token) Tokenizer_emit_token(self, token, 1)
-#define Tokenizer_emit_kwargs(self, token, kwargs)                                     \
-    Tokenizer_emit_token_kwargs(self, token, kwargs, 0)
-#define Tokenizer_emit_first_kwargs(self, token, kwargs)                               \
-    Tokenizer_emit_token_kwargs(self, token, kwargs, 1)
+/* Write the codepoint at the head to the current textbuffer. */
+#define Tokenizer_emit_head(self) Tokenizer_emit_input(self, self->head, 1)
+
+/* Add a token and return it to have its values set, or return NULL if this failed. */
+#define Tokenizer_add(self, kind)       Tokenizer_add_token(self, kind, 0)
+#define Tokenizer_add_first(self, kind) Tokenizer_add_token(self, kind, 1)
+
+/* Add a token without any values. */
+#define Tokenizer_emit(self, kind)       (Tokenizer_add(self, kind) ? 0 : -1)
+#define Tokenizer_emit_first(self, kind) (Tokenizer_add_first(self, kind) ? 0 : -1)

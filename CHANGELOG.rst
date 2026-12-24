@@ -16,6 +16,9 @@ Unreleased
   process with the C tokenizer.
 - Fix crashes and wrong results when the C tokenizer runs out of memory. After
   any error it can be used again.
+- Speed up the C tokenizer by keeping text and tokens in C until they are needed.
+- Fix the C tokenizer taking memory that free-threaded Python builds reserve for
+  Python objects.
 - Speed up parsing, the ``filter`` methods, finding what to replace or remove, and
   getting a node of a section by its index.
 - Fix ``replace`` and the methods like it finding a string across the end and the

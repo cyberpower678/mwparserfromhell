@@ -31,6 +31,7 @@ SOFTWARE.
 #include <structmember.h>
 
 #include "avl_tree.h"
+#include "token_list.h"
 
 /* Compatibility macros */
 
@@ -44,10 +45,14 @@ SOFTWARE.
 #    define Py_END_CRITICAL_SECTION()     }
 #endif
 
-#define malloc  PyObject_Malloc // XXX: yuck
-#define calloc  PyObject_Calloc
-#define realloc PyObject_Realloc
-#define free    PyObject_Free
+/*
+    Not PyObject_Malloc(): on free-threaded builds that is for Python objects only, and
+    memory given back to it cannot be used again while no Python code runs.
+*/
+#define malloc  PyMem_Malloc // XXX: yuck
+#define calloc  PyMem_Calloc
+#define realloc PyMem_Realloc
+#define free    PyMem_Free
 
 /* Unicode support macros */
 
@@ -71,15 +76,15 @@ extern char **entitydefs;
 
 extern PyObject *NOARGS;
 extern PyObject *definitions;
+extern PyObject *ParserError;
+extern PyObject *do_nothing; /* a Python function without arguments */
 
 /* Structs */
 
+/* Text is not copied to a buffer while parsing. This says where it is in the input. */
 typedef struct {
-    Py_ssize_t capacity;
+    Py_ssize_t start;
     Py_ssize_t length;
-    PyObject *object;
-    int kind;
-    void *data;
 } Textbuffer;
 
 typedef struct {
@@ -87,12 +92,20 @@ typedef struct {
     uint64_t context;
 } StackIdent;
 
+/*
+    A list of tokens, and the state of the route that adds to it. Stacks are used again
+    after the tokens were moved to another one, together with the memory for the tokens.
+*/
 struct Stack {
-    PyObject *stack;
+    Token *tokens;
+    Py_ssize_t size;
+    Py_ssize_t capacity;
     uint64_t context;
-    Textbuffer *textbuffer;
+    Textbuffer textbuffer;
     StackIdent ident;
-    struct Stack *next;
+    int heading_level;       /* set when the title of a heading is popped */
+    struct Stack *next;      /* the one below this, or the next one that is unused */
+    struct Stack *allocated; /* the one that was allocated before this */
 };
 typedef struct Stack Stack;
 
@@ -114,6 +127,8 @@ typedef struct {
     PyObject_HEAD
     TokenizerInput text;    /* text to tokenize */
     Stack *topstack;        /* topmost stack */
+    Stack *unused;          /* stacks that can be used again */
+    Stack *allocated;       /* all stacks, linked by their allocated field */
     Py_ssize_t head;        /* current position in text */
     int global;             /* global context */
     int depth;              /* stack recursion depth */
@@ -123,4 +138,5 @@ typedef struct {
     int forgot_route;       /* whether there was no memory to add a route to them */
     int skip_style_tags;    /* temp fix for the sometimes broken tag parser */
     int busy;               /* whether a tokenize() call is in progress */
+    Py_ssize_t work;        /* done since other threads could last run */
 } Tokenizer;

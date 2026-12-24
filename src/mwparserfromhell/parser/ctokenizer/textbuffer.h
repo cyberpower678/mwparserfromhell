@@ -26,11 +26,21 @@ SOFTWARE.
 
 /* Functions */
 
-Textbuffer *Textbuffer_new(TokenizerInput *);
-void Textbuffer_dealloc(Textbuffer *);
-void Textbuffer_reset(Textbuffer *);
-int Textbuffer_write(Textbuffer *, Py_UCS4);
-Py_UCS4 Textbuffer_read(Textbuffer *, Py_ssize_t);
-PyObject *Textbuffer_render(Textbuffer *);
-int Textbuffer_concat(Textbuffer *, Textbuffer *);
-void Textbuffer_reverse(Textbuffer *);
+int Textbuffer_fail(void);
+PyObject *Textbuffer_render(const Textbuffer *, const TokenizerInput *);
+
+/*
+    Add part of the input to the end of the given textbuffer. This must be the part that
+    follows the text in the textbuffer, unless the textbuffer is empty.
+*/
+static inline int
+Textbuffer_append(Textbuffer *self, Py_ssize_t start, Py_ssize_t length)
+{
+    if (self->length == 0) {
+        self->start = start;
+    } else if (self->start + self->length != start) {
+        return Textbuffer_fail();
+    }
+    self->length += length;
+    return 0;
+}

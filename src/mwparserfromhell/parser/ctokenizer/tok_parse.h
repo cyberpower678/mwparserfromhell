@@ -24,13 +24,22 @@ SOFTWARE.
 
 #include "common.h"
 
-static const Py_UCS4 MARKERS[] = {
-    '{', '}', '[', ']', '<', '>', '|', '=', '&',  '\'',
-    '"', '#', '*', ';', ':', '/', '-', '!', '\n', '\0',
+/* Characters that may start or end some markup. All of them are ASCII. */
+static const char MARKERS[128] = {
+    ['{'] = 1, ['}'] = 1, ['['] = 1,  [']'] = 1, ['<'] = 1,  ['>'] = 1,  ['|'] = 1,
+    ['='] = 1, ['&'] = 1, ['\''] = 1, ['"'] = 1, ['#'] = 1,  ['*'] = 1,  [';'] = 1,
+    [':'] = 1, ['/'] = 1, ['-'] = 1,  ['!'] = 1, ['\n'] = 1, ['\0'] = 1,
 };
 
-#define NUM_MARKERS 20
+/* Characters that may end a URI or have to be looked at in one. Those with a 2 are only
+   special in a free link, which leaves out most of them at its end. */
+static const char URI_MARKERS[128] = {
+    ['&'] = 1,  ['<'] = 1,  ['>'] = 1, ['{'] = 1, ['}'] = 1,  ['['] = 1,
+    [']'] = 1,  ['|'] = 1,  ['='] = 1, ['"'] = 1, ['\''] = 1, [' '] = 1,
+    ['\n'] = 1, ['\0'] = 1, ['('] = 2, [')'] = 2, [','] = 2,  [';'] = 2,
+    ['\\'] = 2, ['.'] = 2,  [':'] = 2, ['!'] = 2, ['?'] = 2,
+};
 
 /* Functions */
 
-PyObject *Tokenizer_parse(Tokenizer *, uint64_t, int);
+Stack *Tokenizer_parse(Tokenizer *, uint64_t, int);

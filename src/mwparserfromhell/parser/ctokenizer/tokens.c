@@ -22,88 +22,180 @@ SOFTWARE.
 
 #include "tokens.h"
 
+/* Names of the values stored in token objects */
+
+#define FOR_EACH_FIELD(X)                                                              \
+    X(brackets)                                                                        \
+    X(char)                                                                            \
+    X(implicit)                                                                        \
+    X(invalid)                                                                         \
+    X(level)                                                                           \
+    X(pad_after_eq)                                                                    \
+    X(pad_before_eq)                                                                   \
+    X(pad_first)                                                                       \
+    X(padding)                                                                         \
+    X(suppress_space)                                                                  \
+    X(text)                                                                            \
+    X(wiki_markup)
+
 /* Globals */
 
-PyObject *Text;
+static PyObject *token_types[NUM_TOKEN_KINDS];
 
-PyObject *TemplateOpen;
-PyObject *TemplateParamSeparator;
-PyObject *TemplateParamEquals;
-PyObject *TemplateClose;
+#define DEFINE_FIELD(name) static PyObject *field_##name;
+FOR_EACH_FIELD(DEFINE_FIELD)
+#undef DEFINE_FIELD
 
-PyObject *ArgumentOpen;
-PyObject *ArgumentSeparator;
-PyObject *ArgumentClose;
-
-PyObject *WikilinkOpen;
-PyObject *WikilinkSeparator;
-PyObject *WikilinkClose;
-
-PyObject *ExternalLinkOpen;
-PyObject *ExternalLinkSeparator;
-PyObject *ExternalLinkClose;
-
-PyObject *HTMLEntityStart;
-PyObject *HTMLEntityNumeric;
-PyObject *HTMLEntityHex;
-PyObject *HTMLEntityEnd;
-PyObject *HeadingStart;
-PyObject *HeadingEnd;
-
-PyObject *CommentStart;
-PyObject *CommentEnd;
-
-PyObject *TagOpenOpen;
-PyObject *TagAttrStart;
-PyObject *TagAttrEquals;
-PyObject *TagAttrQuote;
-PyObject *TagCloseOpen;
-PyObject *TagCloseSelfclose;
-PyObject *TagOpenClose;
-PyObject *TagCloseClose;
+#define DEFINE_STRING(name, value) PyObject *str_##name;
+FOR_EACH_STRING(DEFINE_STRING)
+#undef DEFINE_STRING
 
 /*
-    Load individual tokens into globals from the given Python module object.
+    Load the token classes, and create the strings that are used with them.
+*/
+int
+load_tokens(void)
+{
+    PyObject *module = PyImport_ImportModule("mwparserfromhell.parser.tokens");
+
+    if (!module) {
+        return -1;
+    }
+#define LOAD_TYPE(name)                                                                \
+    if (!(token_types[name] = PyObject_GetAttrString(module, #name))) {                \
+        Py_DECREF(module);                                                             \
+        return -1;                                                                     \
+    }
+    FOR_EACH_TOKEN(LOAD_TYPE)
+#undef LOAD_TYPE
+    Py_DECREF(module);
+
+#define LOAD_FIELD(name)                                                               \
+    if (!(field_##name = PyUnicode_InternFromString(#name))) {                         \
+        return -1;                                                                     \
+    }
+    FOR_EACH_FIELD(LOAD_FIELD)
+#undef LOAD_FIELD
+
+#define LOAD_STRING(name, value)                                                       \
+    if (!(str_##name = PyUnicode_InternFromString(value))) {                           \
+        return -1;                                                                     \
+    }
+    FOR_EACH_STRING(LOAD_STRING)
+#undef LOAD_STRING
+    return 0;
+}
+
+/*
+    Store a value in a token object, unless it is NULL.
+*/
+static int
+set_field(PyObject *object, PyObject *name, PyObject *value)
+{
+    return value ? PyDict_SetItem(object, name, value) : 0;
+}
+
+/*
+    Store a value in a token object. Steals the reference to it. The value may be NULL
+    if creating it failed.
+*/
+static int
+set_new_field(PyObject *object, PyObject *name, PyObject *value)
+{
+    int retval;
+
+    if (!value) {
+        return -1;
+    }
+    retval = PyDict_SetItem(object, name, value);
+    Py_DECREF(value);
+    return retval;
+}
+
+/*
+    Store the values of a token in an object.
+*/
+static int
+set_fields(PyObject *object, const Token *token, const TokenizerInput *text)
+{
+    PyObject *flag = token->number ? Py_True : NULL;
+    Textbuffer slice;
+
+    switch (token->kind) {
+    case Text:
+        if (token->number) {
+            return set_field(object, field_text, token->as.string);
+        }
+        slice = (Textbuffer){token->as.text.start, token->as.text.length};
+        return set_new_field(object, field_text, Textbuffer_render(&slice, text));
+    case ExternalLinkOpen:
+        return set_field(object, field_brackets, flag ? Py_True : Py_False);
+    case ExternalLinkSeparator:
+        return set_field(object, field_suppress_space, flag);
+    case HTMLEntityHex:
+    case TagAttrQuote:
+        return set_new_field(object, field_char, PyUnicode_FromOrdinal(token->number));
+    case HeadingStart:
+        return set_new_field(object, field_level, PyLong_FromLong(token->number));
+    case TagAttrStart:
+        return set_field(object, field_pad_first, token->as.pad.first) ||
+               set_field(object, field_pad_before_eq, token->as.pad.before_eq) ||
+               set_field(object, field_pad_after_eq, token->as.pad.after_eq);
+    case TagOpenOpen:
+        return set_field(object, field_wiki_markup, token->as.tag.wiki_markup) ||
+               set_field(object, field_invalid, flag);
+    case TagCloseOpen:
+    case TagCloseSelfclose:
+    case TagOpenClose:
+        return set_field(object, field_wiki_markup, token->as.tag.wiki_markup) ||
+               set_field(object, field_padding, token->as.tag.padding) ||
+               set_field(object, field_implicit, flag);
+    default:
+        return 0;
+    }
+}
+
+/*
+    Return a new object of a token class with the values of a token.
+*/
+PyObject *
+Token_to_object(const Token *token, const TokenizerInput *text)
+{
+    PyTypeObject *type = (PyTypeObject *) token_types[token->kind];
+    // The classes are subclasses of dict, and calling one would only do this too
+    PyObject *object = type->tp_new(type, NOARGS, NULL);
+
+    if (object && set_fields(object, token, text)) {
+        Py_CLEAR(object);
+    }
+    return object;
+}
+
+/*
+    Release the objects owned by a token.
 */
 void
-load_tokens_from_module(PyObject *module)
+Token_clear(Token *token)
 {
-    Text = PyObject_GetAttrString(module, "Text");
-
-    TemplateOpen = PyObject_GetAttrString(module, "TemplateOpen");
-    TemplateParamSeparator = PyObject_GetAttrString(module, "TemplateParamSeparator");
-    TemplateParamEquals = PyObject_GetAttrString(module, "TemplateParamEquals");
-    TemplateClose = PyObject_GetAttrString(module, "TemplateClose");
-
-    ArgumentOpen = PyObject_GetAttrString(module, "ArgumentOpen");
-    ArgumentSeparator = PyObject_GetAttrString(module, "ArgumentSeparator");
-    ArgumentClose = PyObject_GetAttrString(module, "ArgumentClose");
-
-    WikilinkOpen = PyObject_GetAttrString(module, "WikilinkOpen");
-    WikilinkSeparator = PyObject_GetAttrString(module, "WikilinkSeparator");
-    WikilinkClose = PyObject_GetAttrString(module, "WikilinkClose");
-
-    ExternalLinkOpen = PyObject_GetAttrString(module, "ExternalLinkOpen");
-    ExternalLinkSeparator = PyObject_GetAttrString(module, "ExternalLinkSeparator");
-    ExternalLinkClose = PyObject_GetAttrString(module, "ExternalLinkClose");
-
-    HTMLEntityStart = PyObject_GetAttrString(module, "HTMLEntityStart");
-    HTMLEntityNumeric = PyObject_GetAttrString(module, "HTMLEntityNumeric");
-    HTMLEntityHex = PyObject_GetAttrString(module, "HTMLEntityHex");
-    HTMLEntityEnd = PyObject_GetAttrString(module, "HTMLEntityEnd");
-
-    HeadingStart = PyObject_GetAttrString(module, "HeadingStart");
-    HeadingEnd = PyObject_GetAttrString(module, "HeadingEnd");
-
-    CommentStart = PyObject_GetAttrString(module, "CommentStart");
-    CommentEnd = PyObject_GetAttrString(module, "CommentEnd");
-
-    TagOpenOpen = PyObject_GetAttrString(module, "TagOpenOpen");
-    TagAttrStart = PyObject_GetAttrString(module, "TagAttrStart");
-    TagAttrEquals = PyObject_GetAttrString(module, "TagAttrEquals");
-    TagAttrQuote = PyObject_GetAttrString(module, "TagAttrQuote");
-    TagCloseOpen = PyObject_GetAttrString(module, "TagCloseOpen");
-    TagCloseSelfclose = PyObject_GetAttrString(module, "TagCloseSelfclose");
-    TagOpenClose = PyObject_GetAttrString(module, "TagOpenClose");
-    TagCloseClose = PyObject_GetAttrString(module, "TagCloseClose");
+    switch (token->kind) {
+    case Text:
+        if (token->number) {
+            Py_CLEAR(token->as.string);
+        }
+        break;
+    case TagAttrStart:
+        Py_CLEAR(token->as.pad.first);
+        Py_CLEAR(token->as.pad.before_eq);
+        Py_CLEAR(token->as.pad.after_eq);
+        break;
+    case TagOpenOpen:
+    case TagCloseOpen:
+    case TagCloseSelfclose:
+    case TagOpenClose:
+        Py_CLEAR(token->as.tag.wiki_markup);
+        Py_CLEAR(token->as.tag.padding);
+        break;
+    default:
+        break;
+    }
 }

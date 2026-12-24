@@ -24,26 +24,67 @@ SOFTWARE.
 #include "textbuffer.h"
 #include "tokens.h"
 
+/* The most tokens an unused stack keeps memory for. */
+#define MAX_SPARE_CAPACITY 1024
+
+/*
+    How many markers are handled, or characters read for nothing, before other threads
+    can run and signals are handled. That takes a few hundredths of a millisecond.
+*/
+#define WORK_WITHOUT_BREAK 1024
+
+/*
+    Count a step of the work. Now and then, let the interpreter do what it does between
+    instructions: run signal handlers, let another thread run if one waits, or stop for
+    another thread's garbage collector. The C API has no function for this, but calling
+    any Python function does it.
+
+    Fail if there was no memory to remember a bad route. The result would be thrown
+    away, and trying such routes again and again could take very long.
+*/
+int
+Tokenizer_count_work(Tokenizer *self)
+{
+    PyObject *result;
+
+    if (self->forgot_route) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (++self->work < WORK_WITHOUT_BREAK) {
+        return 0;
+    }
+    self->work = 0;
+    result = PyObject_CallNoArgs(do_nothing);
+    Py_XDECREF(result);
+    return result ? 0 : -1;
+}
+
 /*
     Add a new token stack, context, and textbuffer to the list.
 */
 int
 Tokenizer_push(Tokenizer *self, uint64_t context)
 {
-    Stack *top = malloc(sizeof(Stack));
+    Stack *top = self->unused;
 
-    if (!top) {
-        PyErr_NoMemory();
+    // Everything that may be tried again and again starts with a push
+    if (Tokenizer_count_work(self)) {
         return -1;
     }
-    top->stack = PyList_New(0);
+    if (top) {
+        self->unused = top->next;
+    } else {
+        top = calloc(1, sizeof(Stack));
+        if (!top) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        top->allocated = self->allocated;
+        self->allocated = top;
+    }
     top->context = context;
-    top->textbuffer = top->stack ? Textbuffer_new(&self->text) : NULL;
-    if (!top->textbuffer) {
-        Py_XDECREF(top->stack);
-        free(top);
-        return -1;
-    }
+    top->textbuffer.length = 0;
     top->ident.head = self->head;
     top->ident.context = context;
     top->next = self->topstack;
@@ -53,93 +94,143 @@ Tokenizer_push(Tokenizer *self, uint64_t context)
 }
 
 /*
-    Push the textbuffer onto the stack as a Text node and clear it.
+    Make room for more tokens in a stack.
 */
-int
-Tokenizer_push_textbuffer(Tokenizer *self)
+static int
+reserve_tokens(Stack *stack, Py_ssize_t count)
 {
-    PyObject *text, *kwargs, *token;
-    Textbuffer *buffer = self->topstack->textbuffer;
+    Py_ssize_t capacity = stack->capacity ? stack->capacity * 2 : 16;
+    Token *tokens;
 
-    if (buffer->length == 0) {
+    if (stack->size + count <= stack->capacity) {
         return 0;
     }
-    text = Textbuffer_render(buffer);
-    if (!text) {
+    if (capacity < stack->size + count) {
+        capacity = stack->size + count;
+    }
+    tokens = realloc(stack->tokens, capacity * sizeof(Token));
+    if (!tokens) {
+        PyErr_NoMemory();
         return -1;
     }
-    kwargs = PyDict_New();
-    if (!kwargs || PyDict_SetItemString(kwargs, "text", text)) {
-        Py_XDECREF(kwargs);
-        Py_DECREF(text);
-        return -1;
-    }
-    Py_DECREF(text);
-    token = PyObject_Call(Text, NOARGS, kwargs);
-    Py_DECREF(kwargs);
-    if (!token) {
-        return -1;
-    }
-    if (PyList_Append(self->topstack->stack, token)) {
-        Py_DECREF(token);
-        return -1;
-    }
-    Py_DECREF(token);
-    Textbuffer_reset(buffer);
+    stack->tokens = tokens;
+    stack->capacity = capacity;
     return 0;
 }
 
 /*
-    Pop and deallocate the top token stack/context/textbuffer.
+    Add the text in the textbuffer to the tokens of its stack, and clear it.
+*/
+static int
+push_textbuffer(Stack *stack)
+{
+    Token *token;
+
+    if (stack->textbuffer.length == 0) {
+        return 0;
+    }
+    if (reserve_tokens(stack, 1)) {
+        return -1;
+    }
+    token = &stack->tokens[stack->size++];
+    token->kind = Text;
+    token->number = 0;
+    token->as.text.start = stack->textbuffer.start;
+    token->as.text.length = stack->textbuffer.length;
+    stack->textbuffer.length = 0;
+    return 0;
+}
+
+/*
+    Take the top token stack/context/textbuffer off the list.
+*/
+static Stack *
+remove_top_of_stack(Tokenizer *self)
+{
+    Stack *top = self->topstack;
+
+    self->topstack = top->next;
+    self->depth--;
+    return top;
+}
+
+/*
+    Delete the tokens of a stack that was popped, and keep the stack to be used again.
+*/
+void
+Tokenizer_discard(Tokenizer *self, Stack *stack)
+{
+    while (stack->size > 0) {
+        Token_clear(&stack->tokens[--stack->size]);
+    }
+    if (stack->capacity > MAX_SPARE_CAPACITY) {
+        // In a deep nest, every level would keep memory for all that is inside it
+        free(stack->tokens);
+        stack->tokens = NULL;
+        stack->capacity = 0;
+    }
+    stack->next = self->unused;
+    self->unused = stack;
+}
+
+/*
+    Pop and delete the top token stack/context/textbuffer.
 */
 void
 Tokenizer_delete_top_of_stack(Tokenizer *self)
 {
-    Stack *top = self->topstack;
-
-    Py_DECREF(top->stack);
-    Textbuffer_dealloc(top->textbuffer);
-    self->topstack = top->next;
-    free(top);
-    self->depth--;
+    // This text will be read again, which is what makes some pages slow
+    self->work += self->head - self->topstack->ident.head;
+    Tokenizer_discard(self, remove_top_of_stack(self));
 }
 
 /*
-    Pop the current stack/context/textbuffer, returing the stack.
+    Pop the current stack/context/textbuffer, returing the stack. The tokenizer keeps
+    track of it, so nothing has to be done to free it when there is an error.
 */
-PyObject *
+Stack *
 Tokenizer_pop(Tokenizer *self)
 {
-    PyObject *stack;
-
-    if (Tokenizer_push_textbuffer(self)) {
+    if (push_textbuffer(self->topstack)) {
         return NULL;
     }
-    stack = self->topstack->stack;
-    Py_INCREF(stack);
-    Tokenizer_delete_top_of_stack(self);
-    return stack;
+    return remove_top_of_stack(self);
 }
 
 /*
     Pop the current stack/context/textbuffer, returing the stack. We will also
     replace the underlying stack's context with the current stack's.
 */
-PyObject *
+Stack *
 Tokenizer_pop_keeping_context(Tokenizer *self)
 {
-    PyObject *stack;
-    uint64_t context;
+    Stack *stack = Tokenizer_pop(self);
 
-    if (Tokenizer_push_textbuffer(self)) {
-        return NULL;
+    if (stack) {
+        self->topstack->context = stack->context;
     }
-    stack = self->topstack->stack;
-    Py_INCREF(stack);
-    context = self->topstack->context;
-    Tokenizer_delete_top_of_stack(self);
-    self->topstack->context = context;
     return stack;
+}
+
+/*
+    Free all stacks and the tokens that are left in them. Intended to be called by the
+    main tokenizer function after parsing is finished, or has failed.
+*/
+void
+Tokenizer_free_stacks(Tokenizer *self)
+{
+    Stack *stack = self->allocated, *next;
+
+    while (stack) {
+        while (stack->size > 0) {
+            Token_clear(&stack->tokens[--stack->size]);
+        }
+        next = stack->allocated;
+        free(stack->tokens);
+        free(stack);
+        stack = next;
+    }
+    self->topstack = self->unused = self->allocated = NULL;
 }
 
 /*
@@ -244,222 +335,100 @@ Tokenizer_free_bad_route_tree(Tokenizer *self)
 }
 
 /*
-    Write a token to the current token stack.
+    Add a token to the end or the beginning of the current token stack. Return it for
+    its values to be set, which has to be done before adding another one.
+*/
+Token *
+Tokenizer_add_token(Tokenizer *self, TokenKind kind, int first)
+{
+    Stack *top = self->topstack;
+    Token *token;
+
+    if (push_textbuffer(top) || reserve_tokens(top, 1)) {
+        return NULL;
+    }
+    if (first) {
+        token = top->tokens;
+        memmove(token + 1, token, top->size * sizeof(Token));
+    } else {
+        token = &top->tokens[top->size];
+    }
+    top->size++;
+    memset(token, 0, sizeof(Token));
+    token->kind = kind;
+    return token;
+}
+
+/*
+    Write a string that is not from the input to the current token stack.
 */
 int
-Tokenizer_emit_token(Tokenizer *self, PyObject *token, int first)
+Tokenizer_emit_string(Tokenizer *self, PyObject *string)
 {
-    PyObject *instance;
+    Token *token = Tokenizer_add(self, Text);
 
-    if (Tokenizer_push_textbuffer(self)) {
+    if (!token) {
         return -1;
     }
-    instance = PyObject_CallObject(token, NULL);
-    if (!instance) {
-        return -1;
-    }
-    if (first ? PyList_Insert(self->topstack->stack, 0, instance)
-              : PyList_Append(self->topstack->stack, instance)) {
-        Py_DECREF(instance);
-        return -1;
-    }
-    Py_DECREF(instance);
+    token->number = 1;
+    token->as.string = Py_NewRef(string);
     return 0;
 }
 
 /*
-    Write a token to the current token stack, with kwargs. Steals a reference
-    to kwargs.
+    Move the tokens of another stack to the current one. The other one must not be used
+    after this.
 */
 int
-Tokenizer_emit_token_kwargs(Tokenizer *self,
-                            PyObject *token,
-                            PyObject *kwargs,
-                            int first)
+Tokenizer_emit_all(Tokenizer *self, Stack *stack)
 {
-    PyObject *instance;
+    Stack *top = self->topstack;
+    Token *first = stack->tokens;
 
-    // An exception here means that kwargs could not be filled
-    if (PyErr_Occurred() || Tokenizer_push_textbuffer(self)) {
-        Py_DECREF(kwargs);
+    if (stack->size > 0 && first->kind == Text && !first->number) {
+        // The text in the textbuffer continues in the first token
+        if (top->textbuffer.length > 0) {
+            if (Textbuffer_append(
+                    &top->textbuffer, first->as.text.start, first->as.text.length)) {
+                return -1;
+            }
+            first->as.text.start = top->textbuffer.start;
+            first->as.text.length = top->textbuffer.length;
+            top->textbuffer.length = 0;
+        }
+    } else if (push_textbuffer(top)) {
         return -1;
     }
-    instance = PyObject_Call(token, NOARGS, kwargs);
-    if (!instance) {
-        Py_DECREF(kwargs);
+    if (reserve_tokens(top, stack->size)) {
         return -1;
     }
-    if (first ? PyList_Insert(self->topstack->stack, 0, instance)
-              : PyList_Append(self->topstack->stack, instance)) {
-        Py_DECREF(instance);
-        Py_DECREF(kwargs);
-        return -1;
+    if (stack->size > 0) {
+        memcpy(&top->tokens[top->size], stack->tokens, stack->size * sizeof(Token));
     }
-    Py_DECREF(instance);
-    Py_DECREF(kwargs);
+    top->size += stack->size;
+    stack->size = 0;
+    Tokenizer_discard(self, stack);
     return 0;
 }
 
 /*
-    Write a Unicode codepoint to the current textbuffer.
+    Pop the current stack, write part of the input, and then write the stack.
 */
 int
-Tokenizer_emit_char(Tokenizer *self, Py_UCS4 code)
+Tokenizer_emit_input_then_stack(Tokenizer *self, Py_ssize_t start, Py_ssize_t length)
 {
-    return Textbuffer_write(self->topstack->textbuffer, code);
-}
+    Stack *stack = Tokenizer_pop(self);
 
-/*
-    Write a string of text to the current textbuffer.
-*/
-int
-Tokenizer_emit_text(Tokenizer *self, const char *text)
-{
-    int i = 0;
-
-    while (text[i]) {
-        if (Tokenizer_emit_char(self, text[i])) {
-            return -1;
-        }
-        i++;
-    }
-    return 0;
-}
-
-/*
-    Write the contents of another textbuffer to the current textbuffer,
-    deallocating it in the process.
-*/
-int
-Tokenizer_emit_textbuffer(Tokenizer *self, Textbuffer *buffer)
-{
-    int retval = Textbuffer_concat(self->topstack->textbuffer, buffer);
-    Textbuffer_dealloc(buffer);
-    return retval;
-}
-
-/*
-    Write a series of tokens to the current stack at once.
-*/
-int
-Tokenizer_emit_all(Tokenizer *self, PyObject *tokenlist)
-{
-    int pushed = 0;
-    PyObject *stack, *token, *left, *right, *text;
-    Textbuffer *buffer;
-    Py_ssize_t size;
-
-    if (PyList_GET_SIZE(tokenlist) > 0) {
-        token = PyList_GET_ITEM(tokenlist, 0);
-        switch (PyObject_IsInstance(token, Text)) {
-        case 0:
-            break;
-        case 1: {
-            pushed = 1;
-            buffer = self->topstack->textbuffer;
-            if (buffer->length == 0) {
-                break;
-            }
-            left = Textbuffer_render(buffer);
-            if (!left) {
-                return -1;
-            }
-            right = PyObject_GetAttrString(token, "text");
-            if (!right) {
-                return -1;
-            }
-            text = PyUnicode_Concat(left, right);
-            Py_DECREF(left);
-            Py_DECREF(right);
-            if (!text) {
-                return -1;
-            }
-            if (PyObject_SetAttrString(token, "text", text)) {
-                Py_DECREF(text);
-                return -1;
-            }
-            Py_DECREF(text);
-            Textbuffer_reset(buffer);
-            break;
-        }
-        case -1:
-            return -1;
-        }
-    }
-    if (!pushed) {
-        if (Tokenizer_push_textbuffer(self)) {
-            return -1;
-        }
-    }
-    stack = self->topstack->stack;
-    size = PyList_GET_SIZE(stack);
-    if (PyList_SetSlice(stack, size, size, tokenlist)) {
+    if (!stack || Tokenizer_emit_input(self, start, length)) {
         return -1;
     }
-    return 0;
-}
-
-/*
-    Pop the current stack, write text, and then write the stack. 'text' is a
-    NULL-terminated array of chars.
-*/
-int
-Tokenizer_emit_text_then_stack(Tokenizer *self, const char *text)
-{
-    PyObject *stack = Tokenizer_pop(self);
-
-    if (!stack) {
-        return -1;
-    }
-    if (Tokenizer_emit_text(self, text)) {
-        Py_DECREF(stack);
-        return -1;
-    }
-    if (PyList_GET_SIZE(stack) > 0) {
+    if (stack->size > 0) {
         if (Tokenizer_emit_all(self, stack)) {
-            Py_DECREF(stack);
             return -1;
         }
+    } else {
+        Tokenizer_discard(self, stack);
     }
-    Py_DECREF(stack);
     self->head--;
     return 0;
-}
-
-/*
-    Internal function to read the codepoint at the given index from the input.
-*/
-static Py_UCS4
-read_codepoint(TokenizerInput *text, Py_ssize_t index)
-{
-    return PyUnicode_READ(text->kind, text->data, index);
-}
-
-/*
-    Read the value at a relative point in the wikicode, forwards.
-*/
-Py_UCS4
-Tokenizer_read(Tokenizer *self, Py_ssize_t delta)
-{
-    Py_ssize_t index = self->head + delta;
-
-    if (index >= self->text.length) {
-        return '\0';
-    }
-    return read_codepoint(&self->text, index);
-}
-
-/*
-    Read the value at a relative point in the wikicode, backwards.
-*/
-Py_UCS4
-Tokenizer_read_backwards(Tokenizer *self, Py_ssize_t delta)
-{
-    Py_ssize_t index;
-
-    if (delta > self->head) {
-        return '\0';
-    }
-    index = self->head - delta;
-    return read_codepoint(&self->text, index);
 }
