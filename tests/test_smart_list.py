@@ -438,6 +438,17 @@ def test_influence():
     assert 0 == len(parent._children)
 
 
+def test_sublist_item_errors():
+    """a wrong index of a sublist should raise the errors of an ordinary list"""
+    sublist = SmartList([0, 1, 2, 3])[1:3]
+    assert [1, 2, 1, 2] == [sublist[i] for i in (0, 1, -2, -1)]
+    for index in (2, -3):
+        with pytest.raises(IndexError, match="^list index out of range$"):
+            sublist[index]
+    with pytest.raises(TypeError, match="^list indices must be integers or slices"):
+        sublist["a"]
+
+
 @pytest.mark.parametrize("protocol", list(range(pickle.HIGHEST_PROTOCOL + 1)))
 def test_pickling(protocol: int):
     """test SmartList objects behave properly when pickling"""

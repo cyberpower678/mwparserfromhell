@@ -27,6 +27,8 @@ from weakref import ref
 from .list_proxy import ListProxy
 from .utils import _SliceNormalizerMixIn, inheritdoc
 
+_get_item = list.__getitem__
+
 
 class SmartList(list, _SliceNormalizerMixIn):
     """Implements the ``list`` interface with special handling of sublists.
@@ -64,6 +66,9 @@ class SmartList(list, _SliceNormalizerMixIn):
         return (SmartList, (), None, iter(self))
 
     def __getitem__(self, key):
+        # A short way for the most common case: isinstance() and super() are slow.
+        if type(key) is int:
+            return _get_item(self, key)
         if not isinstance(key, slice):
             return super().__getitem__(key)
         key = self._normalize_slice(key, clamp=False)
@@ -79,6 +84,8 @@ class SmartList(list, _SliceNormalizerMixIn):
             return
         item = list(item)
         super().__setitem__(key, item)
+        if not self._children:
+            return
         key = self._normalize_slice(key, clamp=True)
         diff = len(item) + (key.start - key.stop) // key.step
         if not diff:
@@ -91,6 +98,8 @@ class SmartList(list, _SliceNormalizerMixIn):
 
     def __delitem__(self, key):
         super().__delitem__(key)
+        if not self._children:
+            return
         if isinstance(key, slice):
             key = self._normalize_slice(key, clamp=True)
         else:
