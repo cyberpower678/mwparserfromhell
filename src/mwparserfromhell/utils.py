@@ -27,11 +27,28 @@ from __future__ import annotations
 
 __all__ = ["parse_anything"]
 
-import typing
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if typing.TYPE_CHECKING:
+if TYPE_CHECKING:
+    from .nodes import Node
+    from .smart_list import SmartList
     from .wikicode import Wikicode
+else:
+    # Their modules import this one, so the first call of parse_anything() sets them.
+    Node = SmartList = Wikicode = None
+
+
+def _import_classes():
+    """Import those classes.
+
+    This is only done once because import statements take a while even if there is
+    nothing left to import.
+    """
+    # pylint: disable=cyclic-import,import-outside-toplevel,global-statement
+    global Node, SmartList, Wikicode
+    from .nodes import Node
+    from .smart_list import SmartList
+    from .wikicode import Wikicode  # the last one, as others check for it
 
 
 def parse_anything(
@@ -49,16 +66,15 @@ def parse_anything(
 
     Additional arguments are passed directly to :meth:`.Parser.parse`.
     """
-    # pylint: disable=cyclic-import,import-outside-toplevel
-    from .nodes import Node
-    from .parser import Parser
-    from .smart_list import SmartList
-    from .wikicode import Wikicode
-
+    if Wikicode is None:
+        _import_classes()
     if isinstance(value, Wikicode):
         return value
     if isinstance(value, Node):
         return Wikicode(SmartList([value]))
+    # pylint: disable-next=cyclic-import,import-outside-toplevel
+    from .parser import Parser
+
     if isinstance(value, str):
         return Parser().parse(value, context, skip_style_tags)
     if isinstance(value, bytes):
