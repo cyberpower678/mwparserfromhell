@@ -10,6 +10,8 @@ Unreleased
 - Fix the pure-Python tokenizer treating some trailing punctuation as part of
   free external links. (#378)
 - Fix C tokenizer allowing double quotes in tag names, like ``<ref"/>``. (#381)
+- Fix C tokenizer reading past a buffer for ``&thetasym;``, which it treated as
+  an entity or as text at random.
 
 v0.7.3
 ------

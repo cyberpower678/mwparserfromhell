@@ -5,6 +5,13 @@ output: [HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd()]
 
 ---
 
+name:   named_longest
+label:  the only HTML entity with a name of eight letters
+input:  "&thetasym;"
+output: [HTMLEntityStart(), Text(text="thetasym"), HTMLEntityEnd()]
+
+---
+
 name:   numeric_decimal
 label:  a basic decimal HTML entity
 input:  "&#107;"
