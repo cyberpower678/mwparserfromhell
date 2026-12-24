@@ -408,6 +408,13 @@ def test_matches():
     assert code5.matches(("a", "b", "")) is True
 
 
+def test_replace_does_not_wrap_around():
+    """the end of a list followed by its start is not a match"""
+    code = parse("[[z]] [[b]][[z]] [[b]]")
+    code.replace("[[b]][[z]]", "x")
+    assert "[[z]] x [[b]]" == str(code)
+
+
 def test_filter_follows_changes():
     """ifilter() should only look for children once it gets to them"""
     code = parse("a{{b|c}}[[d]]")
