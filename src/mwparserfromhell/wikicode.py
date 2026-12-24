@@ -23,7 +23,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Generator, Iterable
 from enum import Enum
-from itertools import chain
 from typing import Any, Literal, TypeVar, cast, overload
 
 from .nodes import (
@@ -80,6 +79,7 @@ class Wikicode(StringMixIn):
         contexts: Literal[False] = False,
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[Node]: ...
 
     @overload
@@ -89,6 +89,7 @@ class Wikicode(StringMixIn):
         contexts: Literal[True],
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[tuple[Wikicode | None, Node]]: ...
 
     @staticmethod
@@ -97,15 +98,26 @@ class Wikicode(StringMixIn):
         contexts: bool = False,
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[tuple[Wikicode | None, Node] | Node]:
-        """Iterate over all child :class:`.Node`\\ s of a given *node*."""
+        """Iterate over all child :class:`.Node`\\ s of a given *node*.
+
+        With *skip_text*, the :class:`.Text` nodes among them are left out.
+        """
         yield (parent, node) if contexts else node
         if restrict and isinstance(node, restrict):
             return
         for code in node.__children__():
             for child in code.nodes:
-                sub = Wikicode._get_children(child, contexts, restrict, code)
-                yield from sub
+                # Most nodes are Text, which has no children, so it gets no
+                # generator of its own.
+                if type(child) is Text:
+                    if not skip_text:
+                        yield (code, child) if contexts else child
+                else:
+                    yield from Wikicode._get_children(
+                        child, contexts, restrict, code, skip_text
+                    )
 
     @staticmethod
     def _slice_replace(code: Wikicode, index: slice, old: str, new: str) -> None:
@@ -151,12 +163,19 @@ class Wikicode(StringMixIn):
         inodes: Iterable[tuple[int, Node]]
         if recursive:
             restrict = forcetype if recursive == self.RECURSE_OTHERS else None
-
-            def getter(i: int, node: Node) -> Generator[tuple[int, Node]]:
-                for ch in self._get_children(node, restrict=restrict):
-                    yield (i, cast(Node, ch))
-
-            inodes = chain(*(getter(i, n) for i, n in enumerate(self.nodes)))
+            # Not for a type with a metaclass, which may decide for each node.
+            skip_text = (
+                type(forcetype) is type
+                and issubclass(forcetype, Node)
+                and not issubclass(Text, forcetype)
+            )
+            inodes = (
+                (i, child)
+                for i, node in enumerate(list(self.nodes))
+                for child in self._get_children(
+                    node, restrict=restrict, skip_text=skip_text
+                )
+            )
         else:
             inodes = enumerate(self.nodes)
         for i, node in inodes:

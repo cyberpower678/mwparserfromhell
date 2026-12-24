@@ -33,7 +33,7 @@ from typing import cast
 import pytest
 
 from mwparserfromhell import parse
-from mwparserfromhell.nodes import Argument, Heading, Template, Text
+from mwparserfromhell.nodes import Argument, Heading, Node, Template, Text
 from mwparserfromhell.smart_list import SmartList
 from mwparserfromhell.wikicode import Wikicode
 
@@ -406,6 +406,47 @@ def test_matches():
     assert code5.matches("") is True
     assert code5.matches("<!-- nothing -->") is True
     assert code5.matches(("a", "b", "")) is True
+
+
+def test_filter_follows_changes():
+    """ifilter() should only look for children once it gets to them"""
+    code = parse("a{{b|c}}[[d]]")
+    found = []
+    for node in code.ifilter():
+        found.append(str(node))
+        if node == "{{b|c}}":
+            cast(Template, node).add("e", "{{f}}")
+        elif node == "[[d]]":
+            code.append("{{g}}")
+    assert ["a", "{{b|c}}", "b", "c", "e", "{{f}}", "f", "[[d]]", "d"] == found
+
+
+def test_filter_metaclass():
+    """a type may decide itself which nodes belong to it"""
+
+    class Short(type):
+        def __instancecheck__(cls, instance):
+            return len(str(instance)) == 1
+
+    class ShortNode(Node, metaclass=Short):
+        def __str__(self):
+            return ""
+
+    code = parse("a{{b|cc}}")
+    assert ["a", "b"] == code.filter(forcetype=ShortNode)
+
+
+def test_filter_text_subclass():
+    """a subclass of Text may have children, unlike Text itself"""
+
+    class Annotated(Text):
+        def __children__(self):
+            yield parse("{{note}}")
+
+    code = wrap([Text("a"), Annotated("b")])
+    assert ["{{note}}"] == code.filter_templates()
+    assert ["a", "b", "{{note}}", "note"] == code.filter()
+    assert code.contains(code.filter()[1])
 
 
 def test_filter_family():
