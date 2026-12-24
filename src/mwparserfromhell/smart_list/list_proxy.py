@@ -96,7 +96,11 @@ class ListProxy(_SliceNormalizerMixIn, list):
             keystop = min(self._start + key.stop, self._stop)
             adjusted = slice(keystart, keystop, key.step)
             return self._parent[adjusted]
-        return self._render()[key]
+        indices = range(len(self._parent))[self._start : self._stop : self._step]
+        try:
+            return self._parent[indices[key]]
+        except (IndexError, TypeError):
+            return self._render()[key]  # to raise the error of an ordinary list
 
     def __setitem__(self, key, item):
         if isinstance(key, slice):
@@ -182,7 +186,9 @@ class ListProxy(_SliceNormalizerMixIn, list):
 
     def _render(self):
         """Return the actual list from the stored start/stop/step."""
-        return list(self._parent)[self._start : self._stop : self._step]
+        # Unlike self._parent[...], this makes an ordinary list.
+        key = slice(self._start, self._stop, self._step)
+        return list.__getitem__(self._parent, key)
 
     @inheritdoc
     def append(self, item):
