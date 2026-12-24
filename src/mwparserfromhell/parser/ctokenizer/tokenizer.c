@@ -131,7 +131,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
 {
     PyObject *input, *tokens;
     unsigned long long context = 0;
-    int skip_style_tags = 0;
+    int skip_style_tags = 0, unfinished;
 
     if (PyArg_ParseTuple(args, "U|Kp", &input, &context, &skip_style_tags)) {
         Py_INCREF(input);
@@ -159,12 +159,18 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->head = self->global = self->depth = 0;
     self->skip_style_tags = skip_style_tags;
     self->bad_routes = NULL;
+    RESET_ROUTE();
 
     tokens = Tokenizer_parse(self, context, 1);
 
     Tokenizer_free_bad_route_tree(self);
+    // An error leaves stacks behind, which would be in the way of the next call
+    unfinished = self->topstack != NULL;
+    while (self->topstack) {
+        Tokenizer_delete_top_of_stack(self);
+    }
 
-    if (!tokens || self->topstack) {
+    if (!tokens || unfinished) {
         Py_XDECREF(tokens);
         if (PyErr_Occurred()) {
             return NULL;
@@ -172,7 +178,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
         if (BAD_ROUTE) {
             RESET_ROUTE();
             PyErr_SetString(ParserError, "C tokenizer exited with BAD_ROUTE");
-        } else if (self->topstack) {
+        } else if (unfinished) {
             PyErr_SetString(ParserError,
                             "C tokenizer exited with non-empty token stack");
         } else {

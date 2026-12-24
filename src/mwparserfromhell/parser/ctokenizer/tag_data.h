@@ -40,4 +40,4 @@ typedef struct {
 
 TagData *TagData_new(TokenizerInput *);
 void TagData_dealloc(TagData *);
-int TagData_reset_buffers(TagData *);
+void TagData_reset_buffers(TagData *);

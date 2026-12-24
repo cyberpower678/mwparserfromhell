@@ -36,7 +36,7 @@ TagData_new(TokenizerInput *text)
         return NULL;                                                                   \
     }
 
-    TagData *self = malloc(sizeof(TagData));
+    TagData *self = calloc(1, sizeof(TagData));
     if (!self) {
         PyErr_NoMemory();
         return NULL;
@@ -73,12 +73,10 @@ TagData_dealloc(TagData *self)
 /*
     Clear the internal buffers of the given TagData object.
 */
-int
+void
 TagData_reset_buffers(TagData *self)
 {
-    if (Textbuffer_reset(self->pad_first) || Textbuffer_reset(self->pad_before_eq) ||
-        Textbuffer_reset(self->pad_after_eq)) {
-        return -1;
-    }
-    return 0;
+    Textbuffer_reset(self->pad_first);
+    Textbuffer_reset(self->pad_before_eq);
+    Textbuffer_reset(self->pad_after_eq);
 }

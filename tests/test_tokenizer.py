@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import sysconfig
@@ -185,6 +186,84 @@ def test_entity_does_not_corrupt_heap():
         "C tokenizer triggered allocator mismatch under PYTHONMALLOC=debug:\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_out_of_memory():
+    """Regression test: when the C tokenizer runs out of memory, it must raise an error
+    instead of crashing, and work again after that.
+
+    Run in a subprocess because a crash would end the test run.
+    """
+    pytest.importorskip("_testcapi")
+    program = textwrap.dedent(
+        """
+        import _testcapi
+        from mwparserfromhell.parser._tokenizer import CTokenizer
+        from mwparserfromhell.parser.tokens import Text
+
+        def check(text, allocations):
+            expected = CTokenizer().tokenize(text)
+            for rest in (False, True):  # Whether all later allocations fail as well
+                for number in range(allocations):
+                    tokenizer = CTokenizer()
+                    _testcapi.set_nomemory(number, 0 if rest else number + 1)
+                    try:
+                        tokenizer.tokenize(text)
+                    except (MemoryError, SystemError):
+                        pass
+                    finally:
+                        _testcapi.remove_mem_hooks()
+                    assert tokenizer.tokenize(text) == expected
+
+        check(
+            "{{a|b=c}}{{{d|e}}}[[f|g]][http://h i]http://j. k<l m='n' o=p >q</l>"
+            "<br/>''r''\\n== s = ==\\n* &nbsp;&#x26;<!-- t -->\\n{|\\n| u || v\\n|}",
+            1500,
+        )
+        # Unclosed, so what was read is thrown away
+        check("{|\\nabc", 200)
+        check("{{" + "a" * 31, 200)
+        check("<a b='c", 200)
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, (
+        f"exit code: {result.returncode}\nstderr:\n{result.stderr}"
+    )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.skipif(
+    not hasattr(signal, "setitimer"), reason="requires a timer that sends a signal"
+)
+def test_usable_after_interrupt():
+    """Regression test: a tokenizer that was interrupted must work again."""
+    assert CTokenizer is not None
+
+    class Interrupt(Exception):
+        pass
+
+    def interrupt(*_):
+        raise Interrupt
+
+    tokenizer = CTokenizer()
+    handler = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        with pytest.raises(Interrupt):
+            signal.setitimer(signal.ITIMER_REAL, 0.02)
+            while True:
+                tokenizer.tokenize("<ref>a " * 4000)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+    assert tokenizer.tokenize("a") == [tokens.Text(text="a")]
 
 
 def test_many_heading_ends():

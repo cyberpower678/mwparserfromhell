@@ -649,9 +649,7 @@ Tokenizer_handle_free_link_text(Tokenizer *self,
             if (Textbuffer_concat(self->topstack->textbuffer, tail)) {                 \
                 return error;                                                          \
             }                                                                          \
-            if (Textbuffer_reset(tail)) {                                              \
-                return error;                                                          \
-            }                                                                          \
+            Textbuffer_reset(tail);                                                    \
         }                                                                              \
     } while (0)
 
@@ -1239,8 +1237,7 @@ Tokenizer_parse_comment(Tokenizer *self)
     while (1) {
         this = Tokenizer_read(self, 0);
         if (!this) {
-            comment = Tokenizer_pop(self);
-            Py_XDECREF(comment);
+            Tokenizer_delete_top_of_stack(self);
             self->head = reset;
             return Tokenizer_emit_text(self, "<!--");
         }
@@ -1336,9 +1333,7 @@ Tokenizer_push_tag_buffer(Tokenizer *self, TagData *data)
         return -1;
     }
     Py_DECREF(tokens);
-    if (TagData_reset_buffers(data)) {
-        return -1;
-    }
+    TagData_reset_buffers(data);
     return 0;
 }
 
@@ -1403,7 +1398,6 @@ Tokenizer_handle_tag_text(Tokenizer *self, Py_UCS4 text)
 static int
 Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
 {
-    PyObject *trash;
     int first_time, escaped;
 
     if (data->context & TAG_NAME) {
@@ -1425,8 +1419,7 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
         if (data->context & TAG_QUOTED) {
             data->context = TAG_ATTR_VALUE;
             Tokenizer_memoize_bad_route(self);
-            trash = Tokenizer_pop(self);
-            Py_XDECREF(trash);
+            Tokenizer_delete_top_of_stack(self);
             self->head = data->reset - 1; // Will be auto-incremented
         } else {
             Tokenizer_fail_route(self);
@@ -1771,7 +1764,7 @@ static PyObject *
 Tokenizer_really_parse_tag(Tokenizer *self)
 {
     TagData *data = TagData_new(&self->text);
-    PyObject *token, *text, *trash;
+    PyObject *token, *text;
     Py_UCS4 this, next;
     int can_exit;
 
@@ -1801,13 +1794,11 @@ Tokenizer_really_parse_tag(Tokenizer *self)
                     // Unclosed attribute quote: reset, don't die
                     data->context = TAG_ATTR_VALUE;
                     Tokenizer_memoize_bad_route(self);
-                    trash = Tokenizer_pop(self);
-                    Py_XDECREF(trash);
+                    Tokenizer_delete_top_of_stack(self);
                     self->head = data->reset;
                     continue;
                 }
-                trash = Tokenizer_pop(self);
-                Py_XDECREF(trash);
+                Tokenizer_delete_top_of_stack(self);
             }
             TagData_dealloc(data);
             return Tokenizer_fail_route(self);
@@ -2419,7 +2410,7 @@ static PyObject *
 Tokenizer_handle_table_style(Tokenizer *self, Py_UCS4 end_token)
 {
     TagData *data = TagData_new(&self->text);
-    PyObject *padding, *trash;
+    PyObject *padding;
     Py_UCS4 this;
     int can_exit;
 
@@ -2453,13 +2444,11 @@ Tokenizer_handle_table_style(Tokenizer *self, Py_UCS4 end_token)
                     // Unclosed attribute quote: reset, don't die
                     data->context = TAG_ATTR_VALUE;
                     Tokenizer_memoize_bad_route(self);
-                    trash = Tokenizer_pop(self);
-                    Py_XDECREF(trash);
+                    Tokenizer_delete_top_of_stack(self);
                     self->head = data->reset;
                     continue;
                 }
-                trash = Tokenizer_pop(self);
-                Py_XDECREF(trash);
+                Tokenizer_delete_top_of_stack(self);
             }
             TagData_dealloc(data);
             return Tokenizer_fail_route(self);
@@ -2480,7 +2469,7 @@ static int
 Tokenizer_parse_table(Tokenizer *self)
 {
     Py_ssize_t reset = self->head;
-    PyObject *style, *padding, *trash;
+    PyObject *style, *padding;
     PyObject *table = NULL;
     StackIdent restore_point;
     self->head += 2;
@@ -2519,8 +2508,7 @@ Tokenizer_parse_table(Tokenizer *self)
         Py_DECREF(style);
         while (!Tokenizer_IS_CURRENT_STACK(self, restore_point)) {
             Tokenizer_memoize_bad_route(self);
-            trash = Tokenizer_pop(self);
-            Py_XDECREF(trash);
+            Tokenizer_delete_top_of_stack(self);
         }
         self->head = reset;
         if (Tokenizer_emit_char(self, '{')) {
@@ -2721,7 +2709,7 @@ Tokenizer_handle_table_end(Tokenizer *self)
 static PyObject *
 Tokenizer_handle_end(Tokenizer *self, uint64_t context)
 {
-    PyObject *token, *text, *trash;
+    PyObject *token, *text;
     int single;
 
     if (context & AGG_FAIL) {
@@ -2738,13 +2726,11 @@ Tokenizer_handle_end(Tokenizer *self, uint64_t context)
             }
         } else {
             if (context & LC_TABLE_CELL_OPEN) {
-                trash = Tokenizer_pop(self);
-                Py_XDECREF(trash);
+                Tokenizer_delete_top_of_stack(self);
                 context = self->topstack->context;
             }
             if (context & AGG_DOUBLE) {
-                trash = Tokenizer_pop(self);
-                Py_XDECREF(trash);
+                Tokenizer_delete_top_of_stack(self);
             }
         }
         return Tokenizer_fail_route(self);
@@ -2884,8 +2870,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
         if (this_context & AGG_UNSAFE) {
             if (Tokenizer_verify_safe(self, this_context, this) < 0) {
                 if (this_context & AGG_DOUBLE) {
-                    temp = Tokenizer_pop(self);
-                    Py_XDECREF(temp);
+                    Tokenizer_delete_top_of_stack(self);
                 }
                 return Tokenizer_fail_route(self);
             }

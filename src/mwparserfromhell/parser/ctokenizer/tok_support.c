@@ -38,8 +38,10 @@ Tokenizer_push(Tokenizer *self, uint64_t context)
     }
     top->stack = PyList_New(0);
     top->context = context;
-    top->textbuffer = Textbuffer_new(&self->text);
+    top->textbuffer = top->stack ? Textbuffer_new(&self->text) : NULL;
     if (!top->textbuffer) {
+        Py_XDECREF(top->stack);
+        free(top);
         return -1;
     }
     top->ident.head = self->head;
@@ -83,9 +85,7 @@ Tokenizer_push_textbuffer(Tokenizer *self)
         return -1;
     }
     Py_DECREF(token);
-    if (Textbuffer_reset(buffer)) {
-        return -1;
-    }
+    Textbuffer_reset(buffer);
     return 0;
 }
 
@@ -188,11 +188,9 @@ void *
 Tokenizer_fail_route(Tokenizer *self)
 {
     uint64_t context = self->topstack->context;
-    PyObject *stack;
 
     Tokenizer_memoize_bad_route(self);
-    stack = Tokenizer_pop(self);
-    Py_XDECREF(stack);
+    Tokenizer_delete_top_of_stack(self);
     FAIL_ROUTE(context);
     return NULL;
 }
@@ -376,9 +374,7 @@ Tokenizer_emit_all(Tokenizer *self, PyObject *tokenlist)
                 return -1;
             }
             Py_DECREF(text);
-            if (Textbuffer_reset(buffer)) {
-                return -1;
-            }
+            Textbuffer_reset(buffer);
             break;
         }
         case -1:
@@ -407,19 +403,20 @@ Tokenizer_emit_text_then_stack(Tokenizer *self, const char *text)
 {
     PyObject *stack = Tokenizer_pop(self);
 
+    if (!stack) {
+        return -1;
+    }
     if (Tokenizer_emit_text(self, text)) {
         Py_DECREF(stack);
         return -1;
     }
-    if (stack) {
-        if (PyList_GET_SIZE(stack) > 0) {
-            if (Tokenizer_emit_all(self, stack)) {
-                Py_DECREF(stack);
-                return -1;
-            }
+    if (PyList_GET_SIZE(stack) > 0) {
+        if (Tokenizer_emit_all(self, stack)) {
+            Py_DECREF(stack);
+            return -1;
         }
-        Py_DECREF(stack);
     }
+    Py_DECREF(stack);
     self->head--;
     return 0;
 }
