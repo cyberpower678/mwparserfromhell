@@ -22,9 +22,9 @@ SOFTWARE.
 
 #pragma once
 
+#include "builder.h"
 #include "common.h"
 #include "textbuffer.h"
-#include "tokens.h"
 
 /* Functions */
 
@@ -32,6 +32,7 @@ static PyObject *Tokenizer_new(PyTypeObject *, PyObject *, PyObject *);
 static void Tokenizer_dealloc(Tokenizer *);
 static int Tokenizer_init(Tokenizer *, PyObject *, PyObject *);
 static PyObject *Tokenizer_tokenize(Tokenizer *, PyObject *);
+static PyObject *Tokenizer_build(Tokenizer *, PyObject *);
 
 /* Structs */
 
@@ -41,6 +42,12 @@ static PyMethodDef Tokenizer_methods[] = {
         (PyCFunction) Tokenizer_tokenize,
         METH_VARARGS,
         "Build a list of tokens from a string of wikicode and return it.",
+    },
+    {
+        "parse",
+        (PyCFunction) Tokenizer_build,
+        METH_VARARGS,
+        "Build a Wikicode object from a string of wikicode and return it.",
     },
     {NULL},
 };

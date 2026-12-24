@@ -56,5 +56,6 @@ FOR_EACH_STRING(DECLARE_STRING)
 /* Functions */
 
 int load_tokens(void);
+const char *get_token_name(TokenKind);
 PyObject *Token_to_object(const Token *, const TokenizerInput *);
 void Token_clear(Token *);

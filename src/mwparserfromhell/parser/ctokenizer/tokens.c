@@ -40,6 +40,12 @@ SOFTWARE.
 
 /* Globals */
 
+static const char *const token_names[] = {
+#define TOKEN_NAME(name) #name,
+    FOR_EACH_TOKEN(TOKEN_NAME)
+#undef TOKEN_NAME
+};
+
 static PyObject *token_types[NUM_TOKEN_KINDS];
 
 #define DEFINE_FIELD(name) static PyObject *field_##name;
@@ -84,6 +90,15 @@ load_tokens(void)
     FOR_EACH_STRING(LOAD_STRING)
 #undef LOAD_STRING
     return 0;
+}
+
+/*
+    Return the name of a kind of token.
+*/
+const char *
+get_token_name(TokenKind kind)
+{
+    return token_names[kind];
 }
 
 /*

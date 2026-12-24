@@ -160,10 +160,11 @@ free_spare_memory(Tokenizer *self, Stack *result)
 }
 
 /*
-    Build a list of tokens from a string of wikicode and return it.
+    Build a list of tokens from a string of wikicode and return it, as a list of token
+    objects or as a Wikicode object.
 */
 static PyObject *
-tokenize_input(Tokenizer *self, PyObject *args)
+tokenize_input(Tokenizer *self, PyObject *args, int build)
 {
     PyObject *input, *result = NULL;
     Stack *stack;
@@ -202,7 +203,8 @@ tokenize_input(Tokenizer *self, PyObject *args)
     Tokenizer_free_bad_route_tree(self);
     if (stack && !self->topstack && !self->forgot_route) {
         free_spare_memory(self, stack);
-        result = create_objects(self, stack);
+        result =
+            build ? build_wikicode(stack, &self->text) : create_objects(self, stack);
     } else if (!PyErr_Occurred()) {
         if (self->forgot_route) {
             PyErr_NoMemory();
@@ -228,7 +230,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     threads one after another is fine.
 */
 static PyObject *
-Tokenizer_tokenize(Tokenizer *self, PyObject *args)
+tokenize_exclusively(Tokenizer *self, PyObject *args, int build)
 {
     PyObject *tokens;
     int busy;
@@ -243,11 +245,23 @@ Tokenizer_tokenize(Tokenizer *self, PyObject *args)
                         "create a separate tokenizer for each thread");
         return NULL;
     }
-    tokens = tokenize_input(self, args);
+    tokens = tokenize_input(self, args, build);
     Py_BEGIN_CRITICAL_SECTION(self);
     self->busy = 0;
     Py_END_CRITICAL_SECTION();
     return tokens;
+}
+
+static PyObject *
+Tokenizer_tokenize(Tokenizer *self, PyObject *args)
+{
+    return tokenize_exclusively(self, args, 0);
+}
+
+static PyObject *
+Tokenizer_build(Tokenizer *self, PyObject *args)
+{
+    return tokenize_exclusively(self, args, 1);
 }
 
 static int
@@ -351,7 +365,7 @@ PyInit__tokenizer(void)
     PyDict_SetItemString(TokenizerType.tp_dict, "USES_C", Py_True);
     NOARGS = PyTuple_New(0);
     if (!NOARGS || load_entities() || load_tokens() || load_defs() ||
-        load_exceptions() || load_do_nothing()) {
+        load_exceptions() || load_do_nothing() || load_builder()) {
         return NULL;
     }
     return module;

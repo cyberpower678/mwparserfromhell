@@ -26,13 +26,18 @@ together into one interface.
 
 from __future__ import annotations
 
+from typing import Any
+
+from ..wikicode import Wikicode
 from .builder import Builder
 from .errors import ParserError
 
 try:
     from ._tokenizer import CTokenizer
 
-    use_c = True
+    # The C code keeps the classes that it found first, which are not those from here in
+    # a second interpreter, or if the library was imported again.
+    use_c = type(CTokenizer().parse("")) is Wikicode
 except ImportError:
     CTokenizer = None
     use_c = False
@@ -46,7 +51,7 @@ class Parser:
     Actual parsing is a two-step process: first, the text is split up into a
     series of tokens by the :class:`.Tokenizer`, and then the tokens are
     converted into trees of :class:`.Wikicode` objects and :class:`.Node`\\ s
-    by the :class:`.Builder`.
+    by the :class:`.Builder`. The C version of the tokenizer does both itself.
 
     Instances of this class or its dependents (:class:`.Tokenizer` and
     :class:`.Builder`) should not be shared between threads. :meth:`parse` can
@@ -57,6 +62,7 @@ class Parser:
     """
 
     def __init__(self):
+        self._tokenizer: Any  # The C version has no type hints.
         if use_c and CTokenizer:
             self._tokenizer = CTokenizer()
         else:
@@ -81,6 +87,9 @@ class Parser:
         If there is an internal error while parsing, :exc:`.ParserError` will
         be raised.
         """
+        if getattr(self._tokenizer, "USES_C", False):
+            # Both steps in one, without making Python tokens.
+            return self._tokenizer.parse(text, context, skip_style_tags)
         tokens = self._tokenizer.tokenize(text, context, skip_style_tags)
         code = self._builder.build(tokens)
         return code

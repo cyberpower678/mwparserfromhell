@@ -16,6 +16,8 @@ Unreleased
   process with the C tokenizer.
 - Fix crashes and wrong results when the C tokenizer runs out of memory. After
   any error it can be used again.
+- Speed up parsing by building the tree of nodes in C. This does not call the
+  ``__init__`` methods of the nodes or the ``Builder`` class.
 - Speed up the C tokenizer by keeping text and tokens in C until they are needed.
 - Fix the C tokenizer taking memory that free-threaded Python builds reserve for
   Python objects.
