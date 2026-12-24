@@ -187,6 +187,40 @@ def test_entity_does_not_corrupt_heap():
     )
 
 
+def test_many_heading_ends():
+    """a heading has a limit on how often it looks for a later end"""
+    text = "=" + " a =" * 1000 + "\nb"
+    result = PyTokenizer().tokenize(text)
+    assert result[0] == tokens.HeadingStart(level=1)
+    assert result[2] == tokens.HeadingEnd()
+    if CTokenizer is not None:
+        assert CTokenizer().tokenize(text) == result
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_many_heading_ends_do_not_crash():
+    """Regression test: a line with very many equals signs must not overflow the C
+    stack.
+
+    Run in a subprocess because a crash would end the test run.
+    """
+    program = textwrap.dedent(
+        """
+        from mwparserfromhell.parser._tokenizer import CTokenizer
+        CTokenizer().tokenize("=" + " a =" * 1000000)
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, (
+        f"exit code: {result.returncode}\nstderr:\n{result.stderr}"
+    )
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 @pytest.mark.skipif(
     not sysconfig.get_config_var("Py_GIL_DISABLED"),
