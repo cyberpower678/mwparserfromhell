@@ -190,41 +190,55 @@ def test_entity_does_not_corrupt_heap():
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_out_of_memory():
-    """Regression test: when the C tokenizer runs out of memory, it must raise an error
-    instead of crashing, and work again after that.
+    """Regression test: when the C tokenizer runs out of memory, it must raise a
+    MemoryError instead of crashing or returning wrong tokens, and work again after
+    that.
 
     Run in a subprocess because a crash would end the test run.
     """
     pytest.importorskip("_testcapi")
     program = textwrap.dedent(
         """
+        import gc
+
         import _testcapi
         from mwparserfromhell.parser._tokenizer import CTokenizer
-        from mwparserfromhell.parser.tokens import Text
 
-        def check(text, allocations):
+        def check(text):
             expected = CTokenizer().tokenize(text)
-            for rest in (False, True):  # Whether all later allocations fail as well
-                for number in range(allocations):
+            number, tokens = 0, None
+            while tokens is None:  # Until all allocations have failed once
+                for stop in (number + 1, 0):  # Only this one fails, or all after it
                     tokenizer = CTokenizer()
-                    _testcapi.set_nomemory(number, 0 if rest else number + 1)
+                    gc.collect()  # Leaves no old objects that can be used again
+                    _testcapi.set_nomemory(number, stop)
                     try:
-                        tokenizer.tokenize(text)
-                    except (MemoryError, SystemError):
-                        pass
+                        tokens = tokenizer.tokenize(text)
+                    except MemoryError:
+                        tokens = None
                     finally:
                         _testcapi.remove_mem_hooks()
+                    assert tokens in (None, expected), (text, number, stop)
                     assert tokenizer.tokenize(text) == expected
+                number += 1
 
         check(
             "{{a|b=c}}{{{d|e}}}[[f|g]][http://h i]http://j. k<l m='n' o=p >q</l>"
-            "<br/>''r''\\n== s = ==\\n* &nbsp;&#x26;<!-- t -->\\n{|\\n| u || v\\n|}",
-            1500,
+            "<br/>''r''\\n== s = ==\\n* &nbsp;&#x26;<!-- t -->\\n{|\\n| u || v\\n|}"
         )
+        check("<br></br><li>a<nowiki>b</nowiki>\\n{|\\n! c=d | e\\n|}")
+        # This used str.split(), which can crash free-threaded Python without memory
+        check("http://a b")
         # Unclosed, so what was read is thrown away
-        check("{|\\nabc", 200)
-        check("{{" + "a" * 31, 200)
-        check("<a b='c", 200)
+        check("{|\\nabc")
+        check("{{" + "a" * 31)
+        check("<a b='c")
+        # Failed routes are remembered, without which this has other tokens
+        check("=''a'''")
+        # Too long for a new buffer, so it has to grow
+        for text in "[{}:b c]", "{}:b", "</{}>", "<pre>a</{}></pre>":
+            check(text.format("a" * 33))
+        check("{|" + " " * 32 + "\\n|}")
         """
     )
     result = subprocess.run(

@@ -120,6 +120,7 @@ typedef struct {
     int route_state;        /* whether a BadRoute has been triggered */
     uint64_t route_context; /* context when the last BadRoute was triggered */
     avl_tree *bad_routes;   /* stack idents for routes known to fail */
+    int forgot_route;       /* whether there was no memory to add a route to them */
     int skip_style_tags;    /* temp fix for the sometimes broken tag parser */
     int busy;               /* whether a tokenize() call is in progress */
 } Tokenizer;

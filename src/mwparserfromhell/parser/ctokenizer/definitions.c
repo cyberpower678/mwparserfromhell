@@ -127,7 +127,9 @@ unicode_to_lcase_ascii(PyObject *input, const char **string)
 }
 
 /*
-    Return whether a PyUnicodeObject is in a list of lowercase ASCII strings.
+    Return whether a PyUnicodeObject is in a list of lowercase ASCII strings,
+    or -1 with an exception set if that could not be determined. The functions
+    below do the same.
 */
 static int
 unicode_in_string_list(PyObject *input, const char **list)
@@ -137,7 +139,7 @@ unicode_in_string_list(PyObject *input, const char **list)
     int retval = 0;
 
     if (!temp) {
-        return 0;
+        return PyErr_Occurred() ? -1 : 0;
     }
 
     while (*list) {
@@ -158,7 +160,9 @@ end:
 int
 is_parsable(PyObject *tag)
 {
-    return !unicode_in_string_list(tag, PARSER_BLACKLIST);
+    int blacklisted = unicode_in_string_list(tag, PARSER_BLACKLIST);
+
+    return blacklisted < 0 ? -1 : !blacklisted;
 }
 
 /*

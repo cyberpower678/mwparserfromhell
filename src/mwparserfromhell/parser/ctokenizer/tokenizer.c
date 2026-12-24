@@ -101,6 +101,7 @@ Tokenizer_init(Tokenizer *self, PyObject *args, PyObject *kwds)
     self->head = self->global = self->depth = 0;
     self->route_context = self->route_state = 0;
     self->bad_routes = NULL;
+    self->forgot_route = 0;
     self->skip_style_tags = 0;
     return 0;
 }
@@ -159,6 +160,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->head = self->global = self->depth = 0;
     self->skip_style_tags = skip_style_tags;
     self->bad_routes = NULL;
+    self->forgot_route = 0;
     RESET_ROUTE();
 
     tokens = Tokenizer_parse(self, context, 1);
@@ -170,12 +172,14 @@ tokenize_input(Tokenizer *self, PyObject *args)
         Tokenizer_delete_top_of_stack(self);
     }
 
-    if (!tokens || unfinished) {
+    if (!tokens || unfinished || self->forgot_route) {
         Py_XDECREF(tokens);
         if (PyErr_Occurred()) {
             return NULL;
         }
-        if (BAD_ROUTE) {
+        if (self->forgot_route) {
+            PyErr_NoMemory();
+        } else if (BAD_ROUTE) {
             RESET_ROUTE();
             PyErr_SetString(ParserError, "C tokenizer exited with BAD_ROUTE");
         } else if (unfinished) {

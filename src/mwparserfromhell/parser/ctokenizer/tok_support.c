@@ -69,11 +69,11 @@ Tokenizer_push_textbuffer(Tokenizer *self)
         return -1;
     }
     kwargs = PyDict_New();
-    if (!kwargs) {
+    if (!kwargs || PyDict_SetItemString(kwargs, "text", text)) {
+        Py_XDECREF(kwargs);
         Py_DECREF(text);
         return -1;
     }
-    PyDict_SetItemString(kwargs, "text", text);
     Py_DECREF(text);
     token = PyObject_Call(Text, NOARGS, kwargs);
     Py_DECREF(kwargs);
@@ -164,17 +164,21 @@ compare_nodes(const struct avl_tree_node *na, const struct avl_tree_node *nb)
     Remember that the current route (head + context at push) is invalid.
 
     This will be noticed when calling Tokenizer_check_route with the same head
-    and context, and the route will be failed immediately.
+    and context, and the route will be failed immediately. That can change the
+    result, so without memory to remember a route, the main tokenizer function
+    raises a MemoryError.
 */
 void
 Tokenizer_memoize_bad_route(Tokenizer *self)
 {
     route_tree_node *node = malloc(sizeof(route_tree_node));
-    if (node) {
-        node->id = self->topstack->ident;
-        if (avl_tree_insert(&self->bad_routes, &node->node, compare_nodes)) {
-            free(node);
-        }
+    if (!node) {
+        self->forgot_route = 1;
+        return;
+    }
+    node->id = self->topstack->ident;
+    if (avl_tree_insert(&self->bad_routes, &node->node, compare_nodes)) {
+        free(node);
     }
 }
 
@@ -196,17 +200,17 @@ Tokenizer_fail_route(Tokenizer *self)
 }
 
 /*
-    Check if pushing a new route here with the given context would definitely
-    fail, based on a previous call to Tokenizer_fail_route() with the same
-    stack. (Or any other call to Tokenizer_memoize_bad_route().)
+    Check if a route with the given context failed here before, based on a
+    previous call to Tokenizer_fail_route() with the same stack. (Or any other
+    call to Tokenizer_memoize_bad_route().)
 
     Return 0 if safe and -1 if unsafe. The BAD_ROUTE flag will be set in the
     latter case.
 
-    This function is not necessary to call and works as an optimization
-    implementation detail. (The Python tokenizer checks every route on push,
-    but this would introduce too much overhead in C tokenizer due to the need
-    to check for a bad route after every call to Tokenizer_push.)
+    Leaving out a call can change the result, because the route could work now,
+    for example outside of a heading. (The Python tokenizer checks every route
+    on push, but this would introduce too much overhead in C tokenizer due to
+    the need to check for a bad route after every call to Tokenizer_push.)
 */
 int
 Tokenizer_check_route(Tokenizer *self, uint64_t context)
@@ -275,7 +279,8 @@ Tokenizer_emit_token_kwargs(Tokenizer *self,
 {
     PyObject *instance;
 
-    if (Tokenizer_push_textbuffer(self)) {
+    // An exception here means that kwargs could not be filled
+    if (PyErr_Occurred() || Tokenizer_push_textbuffer(self)) {
         Py_DECREF(kwargs);
         return -1;
     }

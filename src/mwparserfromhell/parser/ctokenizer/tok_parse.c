@@ -491,7 +491,7 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
     Textbuffer *buffer;
     PyObject *scheme;
     Py_UCS4 this;
-    int slashes, i;
+    int slashes, known, i;
 
     if (Tokenizer_check_route(self, LC_EXT_LINK_URI) < 0) {
         return 0;
@@ -520,8 +520,7 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
                 }
                 i++;
             }
-            Textbuffer_write(buffer, this);
-            if (Tokenizer_emit_char(self, this)) {
+            if (Textbuffer_write(buffer, this) || Tokenizer_emit_char(self, this)) {
                 Textbuffer_dealloc(buffer);
                 return -1;
             }
@@ -551,12 +550,15 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
         if (!scheme) {
             return -1;
         }
-        if (!is_scheme(scheme, slashes)) {
-            Py_DECREF(scheme);
+        known = is_scheme(scheme, slashes);
+        Py_DECREF(scheme);
+        if (known < 0) {
+            return -1;
+        }
+        if (!known) {
             Tokenizer_fail_route(self);
             return 0;
         }
-        Py_DECREF(scheme);
     }
     return 0;
 }
@@ -572,7 +574,7 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
     PyObject *scheme;
     Py_UCS4 ch;
     Py_ssize_t i;
-    int slashes, j;
+    int slashes, known, j;
     uint64_t new_context;
 
     if (!scheme_buffer) {
@@ -594,7 +596,10 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
                 return 0;
             }
         } while (ch != (Py_UCS4) valid[j++]);
-        Textbuffer_write(scheme_buffer, ch);
+        if (Textbuffer_write(scheme_buffer, ch)) {
+            Textbuffer_dealloc(scheme_buffer);
+            return -1;
+        }
     }
     Textbuffer_reverse(scheme_buffer);
     scheme = Textbuffer_render(scheme_buffer);
@@ -603,13 +608,17 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
         return -1;
     }
     slashes = (Tokenizer_read(self, 0) == '/' && Tokenizer_read(self, 1) == '/');
-    if (!is_scheme(scheme, slashes)) {
-        Py_DECREF(scheme);
+    known = is_scheme(scheme, slashes);
+    Py_DECREF(scheme);
+    if (known < 0) {
+        Textbuffer_dealloc(scheme_buffer);
+        return -1;
+    }
+    if (!known) {
         Textbuffer_dealloc(scheme_buffer);
         FAIL_ROUTE(0);
         return 0;
     }
-    Py_DECREF(scheme);
     new_context = self->topstack->context | LC_EXT_LINK_URI;
     if (Tokenizer_check_route(self, new_context) < 0) {
         Textbuffer_dealloc(scheme_buffer);
@@ -781,21 +790,18 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
 static int
 Tokenizer_remove_uri_scheme_from_textbuffer(Tokenizer *self, PyObject *link)
 {
-    PyObject *text = PyObject_GetAttrString(PyList_GET_ITEM(link, 0), "text"), *split,
-             *scheme;
+    PyObject *text = PyObject_GetAttrString(PyList_GET_ITEM(link, 0), "text");
     Py_ssize_t length;
 
     if (!text) {
         return -1;
     }
-    split = PyObject_CallMethod(text, "split", "si", ":", 1);
+    // The text always starts with the scheme and a colon
+    length = PyUnicode_FindChar(text, ':', 0, PyUnicode_GET_LENGTH(text), 1);
     Py_DECREF(text);
-    if (!split) {
+    if (length < 0) {
         return -1;
     }
-    scheme = PyList_GET_ITEM(split, 0);
-    length = PyUnicode_GET_LENGTH(scheme);
-    Py_DECREF(split);
     self->topstack->textbuffer->length -= length;
     return 0;
 }
@@ -1280,6 +1286,7 @@ static int
 Tokenizer_push_tag_buffer(Tokenizer *self, TagData *data)
 {
     PyObject *tokens, *kwargs, *tmp, *pad_first, *pad_before_eq, *pad_after_eq;
+    int failed;
 
     if (data->context & TAG_QUOTED) {
         kwargs = PyDict_New();
@@ -1306,21 +1313,19 @@ Tokenizer_push_tag_buffer(Tokenizer *self, TagData *data)
         Py_DECREF(tokens);
     }
     pad_first = Textbuffer_render(data->pad_first);
-    pad_before_eq = Textbuffer_render(data->pad_before_eq);
-    pad_after_eq = Textbuffer_render(data->pad_after_eq);
-    if (!pad_first || !pad_before_eq || !pad_after_eq) {
+    pad_before_eq = pad_first ? Textbuffer_render(data->pad_before_eq) : NULL;
+    pad_after_eq = pad_before_eq ? Textbuffer_render(data->pad_after_eq) : NULL;
+    kwargs = pad_after_eq ? PyDict_New() : NULL;
+    failed = !kwargs || PyDict_SetItemString(kwargs, "pad_first", pad_first) ||
+             PyDict_SetItemString(kwargs, "pad_before_eq", pad_before_eq) ||
+             PyDict_SetItemString(kwargs, "pad_after_eq", pad_after_eq);
+    Py_XDECREF(pad_first);
+    Py_XDECREF(pad_before_eq);
+    Py_XDECREF(pad_after_eq);
+    if (failed) {
+        Py_XDECREF(kwargs);
         return -1;
     }
-    kwargs = PyDict_New();
-    if (!kwargs) {
-        return -1;
-    }
-    PyDict_SetItemString(kwargs, "pad_first", pad_first);
-    PyDict_SetItemString(kwargs, "pad_before_eq", pad_before_eq);
-    PyDict_SetItemString(kwargs, "pad_after_eq", pad_after_eq);
-    Py_DECREF(pad_first);
-    Py_DECREF(pad_before_eq);
-    Py_DECREF(pad_after_eq);
     if (Tokenizer_emit_first_kwargs(self, TagAttrStart, kwargs)) {
         return -1;
     }
@@ -1545,7 +1550,8 @@ Tokenizer_handle_tag_close_close(Tokenizer *self)
             break;
         case 1: {
             so = strip_tag_name(first, 1);
-            sc = strip_tag_name(PyList_GET_ITEM(self->topstack->stack, 1), 1);
+            sc = so ? strip_tag_name(PyList_GET_ITEM(self->topstack->stack, 1), 1)
+                    : NULL;
             if (so && sc) {
                 if (PyUnicode_Compare(so, sc)) {
                     valid = 0;
@@ -1647,7 +1653,10 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
                     }
                     break;
                 }
-                Textbuffer_write(buffer, this);
+                if (Textbuffer_write(buffer, this)) {
+                    Textbuffer_dealloc(buffer);
+                    return NULL;
+                }
                 self->head++;
             }
         } else if (this == '&') {
@@ -1683,8 +1692,12 @@ Tokenizer_handle_single_only_tag_end(Tokenizer *self)
         Py_DECREF(padding);
         return NULL;
     }
-    PyDict_SetItemString(kwargs, "padding", padding);
-    PyDict_SetItemString(kwargs, "implicit", Py_True);
+    if (PyDict_SetItemString(kwargs, "padding", padding) ||
+        PyDict_SetItemString(kwargs, "implicit", Py_True)) {
+        Py_DECREF(padding);
+        Py_DECREF(kwargs);
+        return NULL;
+    }
     Py_DECREF(padding);
     if (Tokenizer_emit_kwargs(self, TagCloseSelfclose, kwargs)) {
         return NULL;
@@ -1743,8 +1756,12 @@ Tokenizer_handle_single_tag_end(Tokenizer *self)
         Py_DECREF(padding);
         return NULL;
     }
-    PyDict_SetItemString(kwargs, "padding", padding);
-    PyDict_SetItemString(kwargs, "implicit", Py_True);
+    if (PyDict_SetItemString(kwargs, "padding", padding) ||
+        PyDict_SetItemString(kwargs, "implicit", Py_True)) {
+        Py_DECREF(padding);
+        Py_DECREF(kwargs);
+        return NULL;
+    }
     Py_DECREF(padding);
     token = PyObject_Call(TagCloseSelfclose, NOARGS, kwargs);
     Py_DECREF(kwargs);
@@ -1766,7 +1783,7 @@ Tokenizer_really_parse_tag(Tokenizer *self)
     TagData *data = TagData_new(&self->text);
     PyObject *token, *text;
     Py_UCS4 this, next;
-    int can_exit;
+    int can_exit, single_only, parsable;
 
     if (!data) {
         return NULL;
@@ -1814,15 +1831,18 @@ Tokenizer_really_parse_tag(Tokenizer *self)
             if (!text) {
                 return NULL;
             }
-            if (is_single_only(text)) {
-                Py_DECREF(text);
+            single_only = is_single_only(text);
+            parsable = single_only ? 0 : is_parsable(text);
+            Py_DECREF(text);
+            if (single_only < 0 || parsable < 0) {
+                return NULL;
+            }
+            if (single_only) {
                 return Tokenizer_handle_single_only_tag_end(self);
             }
-            if (is_parsable(text)) {
-                Py_DECREF(text);
+            if (parsable) {
                 return Tokenizer_parse(self, 0, 0);
             }
-            Py_DECREF(text);
             return Tokenizer_handle_blacklisted_tag(self);
         } else if (this == '/' && next == '>' && can_exit) {
             if (Tokenizer_handle_tag_close_open(self, data, TagCloseSelfclose)) {
@@ -1851,6 +1871,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     Textbuffer *buf;
     PyObject *name, *tag;
     Py_UCS4 this;
+    int single_only;
 
     self->head += 2;
     buf = Textbuffer_new(&self->text);
@@ -1865,12 +1886,21 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
                 Textbuffer_dealloc(buf);
                 return -1;
             }
-            if (!is_single_only(name))
-                FAIL_ROUTE(0);
+            single_only = is_single_only(name);
             Py_DECREF(name);
+            if (single_only < 0) {
+                Textbuffer_dealloc(buf);
+                return -1;
+            }
+            if (!single_only) {
+                FAIL_ROUTE(0);
+            }
             break;
         }
-        Textbuffer_write(buf, this);
+        if (Textbuffer_write(buf, this)) {
+            Textbuffer_dealloc(buf);
+            return -1;
+        }
         pos++;
     }
     Textbuffer_dealloc(buf);
@@ -2319,6 +2349,7 @@ Tokenizer_emit_table_tag(Tokenizer *self,
 {
     PyObject *open_open_kwargs, *open_open_markup_unicode, *close_open_kwargs,
         *close_open_markup_unicode, *open_close_kwargs, *open_close_markup_unicode;
+    int failed;
 
     open_open_kwargs = PyDict_New();
     if (!open_open_kwargs) {
@@ -2355,9 +2386,13 @@ Tokenizer_emit_table_tag(Tokenizer *self,
             Py_DECREF(close_open_kwargs);
             goto fail_decref_padding_contents;
         }
-        PyDict_SetItemString(
+        failed = PyDict_SetItemString(
             close_open_kwargs, "wiki_markup", close_open_markup_unicode);
         Py_DECREF(close_open_markup_unicode);
+        if (failed) {
+            Py_DECREF(close_open_kwargs);
+            goto fail_decref_padding_contents;
+        }
     }
     PyDict_SetItemString(close_open_kwargs, "padding", padding);
     Py_DECREF(padding);
@@ -2429,8 +2464,9 @@ Tokenizer_handle_table_style(Tokenizer *self, Py_UCS4 end_token)
                     return NULL;
                 }
             }
-            if (Py_UNICODE_ISSPACE(this)) {
-                Textbuffer_write(data->pad_first, this);
+            if (Py_UNICODE_ISSPACE(this) && Textbuffer_write(data->pad_first, this)) {
+                TagData_dealloc(data);
+                return NULL;
             }
             padding = Textbuffer_render(data->pad_first);
             TagData_dealloc(data);
@@ -2721,6 +2757,9 @@ Tokenizer_handle_end(Tokenizer *self, uint64_t context)
             }
             single = is_single(text);
             Py_DECREF(text);
+            if (single < 0) {
+                return NULL;
+            }
             if (single) {
                 return Tokenizer_handle_single_tag_end(self);
             }

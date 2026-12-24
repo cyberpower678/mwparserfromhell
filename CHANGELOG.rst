@@ -14,8 +14,8 @@ Unreleased
   an entity or as text at random.
 - Fix a line with very many equals signs overflowing the stack, which crashed the
   process with the C tokenizer.
-- Fix crashes when the C tokenizer runs out of memory. After any error it can be
-  used again.
+- Fix crashes and wrong results when the C tokenizer runs out of memory. After
+  any error it can be used again.
 
 v0.7.3
 ------
