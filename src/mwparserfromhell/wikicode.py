@@ -246,24 +246,23 @@ class Wikicode(StringMixIn):
         obj = parse_anything(obj)
         if not obj or obj not in self:
             raise ValueError(obj)
+        wanted = [str(node) for node in obj.nodes]
+        text = "".join(wanted)
         results = []
         contexts: list[Wikicode] = [self]
         while contexts:
             context = contexts.pop()
-            i = len(context.nodes) - 1
-            while i >= 0:
-                node = context.get(i)
-                if obj.get(-1) == node:
-                    for j in range(-len(obj.nodes), -1):
-                        if obj.get(j) != context.get(i + j + 1):
-                            break
-                    else:
-                        i -= len(obj.nodes) - 1
-                        index = slice(i, i + len(obj.nodes))
-                        results.append((True, context, index))
-                elif recursive and obj in node:
-                    contexts.extend(node.__children__())
-                i -= 1
+            present = [str(node) for node in context.nodes]
+            stop = len(present)
+            while stop > 0:
+                start = stop - len(wanted)
+                if start >= 0 and present[start:stop] == wanted:
+                    results.append((True, context, slice(start, stop)))
+                    stop = start
+                    continue
+                stop -= 1
+                if recursive and text in present[stop]:
+                    contexts.extend(context.get(stop).__children__())
         if not results:
             if not recursive:
                 raise ValueError(obj)

@@ -10,6 +10,10 @@ Unreleased
 - Fix the pure-Python tokenizer treating some trailing punctuation as part of
   free external links. (#378)
 - Fix C tokenizer allowing double quotes in tag names, like ``<ref"/>``. (#381)
+- Speed up parsing, the ``filter`` methods, finding what to replace or remove, and
+  getting a node of a section by its index.
+- Fix ``replace`` and the methods like it finding a string across the end and the
+  start of a list of nodes.
 
 v0.7.3
 ------
