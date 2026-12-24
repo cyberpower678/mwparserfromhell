@@ -70,7 +70,7 @@ class Wikicode(StringMixIn):
         self._nodes = nodes
 
     def __str__(self) -> str:
-        return "".join([str(node) for node in self.nodes])
+        return _render(self)
 
     @staticmethod
     def _get_children(
@@ -1081,3 +1081,15 @@ class Wikicode(StringMixIn):
         """
         marker = object()  # Random object we can find with certainty in a list
         return "\n".join(self._get_tree(self, [], marker, 0))
+
+
+def _render_in_python(code: Wikicode) -> str:
+    """Return the text of *code*. The C version does the same for the whole tree."""
+    return "".join([str(node) for node in code.nodes])
+
+
+# The C version needs the class above, so it can't be imported any earlier.
+try:
+    from .parser._tokenizer import render as _render
+except ImportError:
+    _render = _render_in_python

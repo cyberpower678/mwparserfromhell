@@ -18,6 +18,9 @@ Unreleased
   any error it can be used again.
 - Speed up parsing by building the tree of nodes in C. This does not call the
   ``__init__`` methods of the nodes or the ``Builder`` class.
+- Speed up ``str(wikicode)`` by joining the text of the whole tree at once in C.
+  Subclasses of nodes still decide their own text, but replacing methods or
+  properties of the library's own classes may no longer change it.
 - Speed up the C tokenizer by keeping text and tokens in C until they are needed.
 - Fix the C tokenizer taking memory that free-threaded Python builds reserve for
   Python objects.

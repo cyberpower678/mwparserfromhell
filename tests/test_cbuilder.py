@@ -26,6 +26,7 @@ attributes of each node, and that it handles errors, memory, and threads properl
 from __future__ import annotations
 
 import gc
+import importlib.util
 import random
 import subprocess
 import sys
@@ -36,7 +37,8 @@ from typing import Any
 import pytest
 
 import mwparserfromhell
-from mwparserfromhell.nodes import Node
+from mwparserfromhell import wikicode
+from mwparserfromhell.nodes import Node, Template, Text
 from mwparserfromhell.nodes.extras import Attribute, Parameter
 from mwparserfromhell.parser import Parser, ParserError, contexts
 from mwparserfromhell.parser.builder import Builder
@@ -71,6 +73,13 @@ def build_in_python(*args):
 
 def build_in_c(*args):
     return ctokenizer.CTokenizer().parse(*args)
+
+
+def render(obj):
+    """Return the text of a tree using only the Python methods."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(wikicode, "_render", wikicode._render_in_python)
+        return str(obj)
 
 
 def difference(expected, actual, path="code"):
@@ -109,7 +118,7 @@ def test_same_tree():
     for text in [EVERYTHING, *texts, *random_texts(3000)]:
         actual = build_in_c(text)
         assert difference(build_in_python(text), actual) is None, text
-        assert str(actual) == text
+        assert str(actual) == ctokenizer.render(actual) == render(actual) == text
 
 
 def test_parser_takes_python_tokenizer():
@@ -168,6 +177,8 @@ def test_arguments():
     assert build_in_c("''a''", 0, True).nodes[0].value == "''a''"
     with pytest.raises(TypeError):
         build_in_c(None)
+    with pytest.raises(AttributeError):
+        ctokenizer.render(Text("a"))
 
 
 @pytest.mark.parametrize(
@@ -187,8 +198,99 @@ def test_same_error(error, args):
     assert str(expected.value) == str(actual.value)
 
 
+def test_render_after_changes():
+    """text should follow every kind of change to a tree"""
+    code = mwparserfromhell.parse(EVERYTHING)
+    template = code.filter_templates()[0]
+    template.add("x", "[[y]]")
+    template.name = "z"
+    link = code.filter_external_links()[0]
+    link.title = None
+    tag = code.filter_tags(matches=lambda node: node.tag == "b")[0]
+    tag.add("new", "one two")
+    tag.wiki_markup = "'''"
+    code.filter_headings()[0].level = 6
+    code.filter_wikilinks(matches=lambda node: node.title == "h")[0].text = None
+    code.nodes = [*code.nodes, Text("end")]
+    assert str(code) == render(code)
+    for part in ("{{z|b=c|d|x=[[y]]}}", "[http://a.com]", "======", "[[h]]"):
+        assert part in str(code)
+    code.nodes = code.nodes[1:3]
+    code.nodes = SmartList(range(3))[1:]
+    assert str(code) == "12"
+
+
+def test_render_subclasses():
+    """a subclass should decide its own text, wherever it is in the tree"""
+
+    class Loud(Template):
+        def __str__(self):
+            return super().__str__().upper()
+
+    class Backwards(Wikicode):
+        @property
+        def nodes(self):
+            return list(reversed(self._nodes))
+
+        @nodes.setter
+        def nodes(self, value):
+            self._nodes = value
+
+    class Quoted(str):
+        def __str__(self):
+            return Quoted(f"<{super().__str__()}>")
+
+    code = mwparserfromhell.parse("{{a|b}}")
+    parameter = code.filter_templates()[0].params[0]
+    parameter.value.nodes = [Loud(mwparserfromhell.parse("c"))]
+    assert str(code) == "{{a|{{C}}}}"
+    assert str(Backwards(SmartList([Text("a"), Text("b")]))) == "ba"
+    assert str(Wikicode(SmartList([Text(Quoted("a"))]))) == "<a>"
+
+
+def test_render_reloaded_class():
+    """a Wikicode class from loading the module again should work too"""
+    spec = importlib.util.find_spec("mwparserfromhell.wikicode")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.Wikicode is not Wikicode
+    code = module.Wikicode(SmartList([Text("a"), Template("b")]))
+    assert str(code) == "a{{b}}"
+    assert str(Wikicode(SmartList([code]))) == "a{{b}}"
+
+
+def test_deep_nesting():
+    """a tree too deep to walk should raise an error, not crash"""
+    code = Wikicode(SmartList([Text("x")]))
+    for _ in range(200000):
+        code = Wikicode(SmartList([code]))
+    with pytest.raises(RecursionError):
+        str(code)
+    while isinstance(code, Wikicode):  # Take it apart, since freeing it recurses too.
+        code = code.nodes.pop()
+
+
+def test_tree_that_contains_itself():
+    """an endless tree should raise an error before it fills the memory"""
+    code = mwparserfromhell.parse("a{{b}}" * 1000)
+    code.filter_templates()[-1].add("c", code)
+    calls = []
+
+    class Counted(Text):
+        def __str__(self):
+            calls.append(None)
+            return ""
+
+    code.insert(0, Counted("d"))
+    with pytest.raises(RecursionError):
+        str(code)
+    assert len(calls) <= sys.getrecursionlimit()
+    code.nodes = []
+
+
 def test_threads():
-    """threads should be able to build at the same time"""
+    """threads should be able to build and render at the same time"""
     shared = mwparserfromhell.parse(EVERYTHING)
 
     def work(seed):
@@ -201,11 +303,33 @@ def test_threads():
         assert all(pool.map(work, range(16)))
 
 
+def test_render_while_changing():
+    """a tree that another thread changes should still give some text"""
+    code = mwparserfromhell.parse("a{{b|c}}" * 50)
+    done = False
+
+    def change():
+        while not done:
+            node = code.nodes.pop()
+            code.nodes.insert(0, node)
+            code.nodes.append(Text("x"))
+            code.nodes.pop()
+
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(change)
+        try:
+            for _ in range(2000):
+                str(code)
+        finally:
+            done = True
+        future.result()
+
+
 @pytest.mark.skipif(
     not hasattr(sys, "getallocatedblocks"), reason="needs CPython's allocator"
 )
 def test_no_leaks():
-    """parsing and failing should not lose memory"""
+    """parsing, rendering, and failing should not lose memory"""
 
     def work():
         for _ in range(20):
@@ -222,7 +346,7 @@ def test_no_leaks():
 
 
 def test_out_of_memory():
-    """without memory, parsing should raise a MemoryError and nothing else
+    """without memory, parsing and rendering should raise a MemoryError and nothing else
 
     This runs in a subprocess because a crash would end the test run.
     """
@@ -234,7 +358,7 @@ def test_out_of_memory():
         import sys
 
         import _testcapi
-        from mwparserfromhell.parser._tokenizer import CTokenizer
+        from mwparserfromhell.parser._tokenizer import CTokenizer, render
 
         def check(function, argument, describe):
             expected = describe(function(argument))
@@ -254,6 +378,7 @@ def test_out_of_memory():
                 number += 1
 
         check(CTokenizer().parse, sys.argv[1], pickle.dumps)
+        check(render, CTokenizer().parse(sys.argv[1]), str)
         """
     )
     result = subprocess.run(

@@ -622,7 +622,7 @@ load_name(const char *name, PyObject **target)
 }
 
 /*
-    Load the classes and names used here.
+    Load the classes and names used here and in render.c.
 */
 int
 load_builder(void)
@@ -645,5 +645,5 @@ load_builder(void)
            load("mwparserfromhell.nodes.extras", "Parameter", &ParameterType) ||
            load("mwparserfromhell.smart_list", "SmartList", &SmartListType) ||
            load("mwparserfromhell.wikicode", "Wikicode", &WikicodeType) ||
-           load_name("x", &str_x);
+           load_name("x", &str_x) || load_literals();
 }

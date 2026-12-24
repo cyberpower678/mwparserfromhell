@@ -97,12 +97,17 @@ static PyTypeObject TokenizerType = {
     Tokenizer_new,                                         /* tp_new */
 };
 
+static PyMethodDef module_methods[] = {
+    {"render", render, METH_O, "Return the text of a Wikicode object."},
+    {NULL},
+};
+
 static PyModuleDef module_def = {
     PyModuleDef_HEAD_INIT,
     "_tokenizer",
     "Creates a list of tokens from a string of wikicode.",
     -1,
-    NULL,
+    module_methods,
     NULL,
     NULL,
     NULL,

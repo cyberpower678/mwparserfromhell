@@ -79,6 +79,7 @@ PyList_GetItemRef(PyObject *list, Py_ssize_t index)
     X(_value)                                                                          \
     X(_wiki_markup)                                                                    \
     X(_wiki_style_separator)                                                           \
+    X(nodes)                                                                           \
     X(suppress_space)
 
 #define DECLARE_NODE(name) extern PyTypeObject *name##Type;
@@ -94,4 +95,6 @@ extern PyTypeObject *AttributeType, *ParameterType, *SmartListType, *WikicodeTyp
 /* Functions */
 
 int load_builder(void);
+int load_literals(void);
 PyObject *build_wikicode(const Stack *, const TokenizerInput *);
+PyObject *render(PyObject *, PyObject *);
