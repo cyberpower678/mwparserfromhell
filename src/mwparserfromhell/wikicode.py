@@ -252,7 +252,9 @@ class Wikicode(StringMixIn):
         contexts: list[Wikicode] = [self]
         while contexts:
             context = contexts.pop()
-            present = [str(node) for node in context.nodes]
+            nodes = context.nodes
+            # By index, so a section that lost track of its nodes raises an IndexError
+            present = [str(nodes[i]) for i in range(len(nodes))]
             stop = len(present)
             while stop > 0:
                 start = stop - len(wanted)

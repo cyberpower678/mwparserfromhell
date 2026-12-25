@@ -14,6 +14,8 @@ Unreleased
   getting a node of a section by its index.
 - Fix ``replace`` and the methods like it finding a string across the end and the
   start of a list of nodes.
+- Fix ``replace`` and the methods like it not finding a node without text inside of
+  a value without text.
 
 v0.7.3
 ------
