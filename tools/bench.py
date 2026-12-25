@@ -1,6 +1,6 @@
 """Measure one version of mwparserfromhell: one process, one job, one line of JSON added to a file.
 
-Usage: python bench.py JOB PAGES.jsonl OUTPUT.jsonl --label NAME --commit HASH [--rounds N] [--every N] [--threads N] [--page N] [--no-gc] [--totals]
+Usage: python bench.py JOB PAGES.jsonl OUTPUT.jsonl --label NAME --commit HASH [--rounds N] [--every N] [--threads N] [--no-gc] [--totals]
 
 PYTHONPATH says which version is measured. PAGES.jsonl has one page per line, an object with "wiki", "id" and "text" (see fetch_pages.py).
 
@@ -12,7 +12,7 @@ edit      what programs change in a page; each step timed on its own, on a new t
 bot       one whole job: parse, add an archive link to every citation that has none, turn it back into text
 threads   parse() for every page by --threads threads that share the pages
 traced    memory of every page, counted by tracemalloc: at the peak of parse(), and of the finished tree
-peak      memory of the process while it parses page number --page of the longest ones
+peak      memory of the process while it parses one page. PAGES.jsonl may hold only that page: whatever the process reads before leaves memory behind that parse() would use
 keep      memory of the process with the trees of all pages in it
 """
 
@@ -261,7 +261,7 @@ def peak(texts, options):
     before, begin = process_peak(), clock()
     code = mwparserfromhell.parse(text)
     took, after = clock() - begin, process_peak()
-    return {"page": options.page, "characters": len(text), "ns": took, "before_bytes": before, "peak_bytes": after, "nodes": len(code.nodes)}
+    return {"characters": len(text), "ns": took, "before_bytes": before, "peak_bytes": after, "nodes": len(code.nodes)}
 
 
 def keep(texts, options):
@@ -272,19 +272,13 @@ def keep(texts, options):
 
 
 def read_pages(options):
-    """The texts, and the SHA-256 of the file. For the job peak only the one page, or the memory for the others would hide what it needs."""
-    digest, texts, lengths = hashlib.sha256(), [], []
+    """The texts, and the SHA-256 of the file."""
+    digest, texts = hashlib.sha256(), []
     with options.pages.open("rb") as file:
         for number, line in enumerate(file):
             digest.update(line)
-            text = json.loads(line)["text"]
-            lengths.append((len(text), number))
-            if options.job != "peak" and number % options.every == 0:
-                texts.append(text)
-    if options.job == "peak":
-        wanted = sorted(lengths)[-1 - options.page][1]
-        with options.pages.open("rb") as file:
-            texts = [json.loads(line)["text"] for number, line in enumerate(file) if number == wanted]
+            if number % options.every == 0:
+                texts.append(json.loads(line)["text"])
     return texts, digest.hexdigest()
 
 
@@ -312,7 +306,6 @@ def main():
     arguments.add_argument("--commit", required=True)
     arguments.add_argument("--rounds", type=int, default=3)
     arguments.add_argument("--threads", type=int, default=1)
-    arguments.add_argument("--page", type=int, default=0)
     arguments.add_argument("--every", type=int, default=1)
     arguments.add_argument("--no-gc", action="store_true")
     arguments.add_argument("--totals", action="store_true")

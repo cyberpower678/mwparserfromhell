@@ -1,8 +1,9 @@
 """Download the pages of pages.json from Wikipedia, by revision, and check that the texts are the same as in the report.
 
-Usage: python fetch_pages.py articles|wikis OUTPUT.jsonl
+Usage: python fetch_pages.py articles|wikis|longest OUTPUT.jsonl [CONTACT]
 
-50 pages per request, one request after another. The 3,000 articles take 60 requests and a few minutes. When the server asks for a pause, it gets it.
+50 pages per request, one request after another. The 3,000 articles take 60 requests and about 7 minutes, most of it in pauses that the server asks for. "longest" are the 30 longest of them.
+CONTACT is an address of yours, of a page or a mailbox. Wikimedia asks for one in the User-Agent. A page that was deleted since gets an empty text, so that the others keep their places.
 """
 
 import hashlib
@@ -14,7 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-AGENT = "wikitext-parser-benchmark/1.0 (reads a fixed list of public revisions, one request at a time)"
+AGENT = f"wikitext-parser-benchmark/1.0 ({sys.argv[3] if len(sys.argv) > 3 else 'reads a fixed list of public revisions, one request at a time'})"
 
 
 def ask(wiki, ids):
@@ -40,7 +41,9 @@ def ask(wiki, ids):
 
 
 def main():
-    pages = json.loads(Path(__file__).parents[1].joinpath("pages.json").read_text(encoding="utf-8"))[sys.argv[1]]
+    lists = json.loads(Path(__file__).parents[1].joinpath("pages.json").read_text(encoding="utf-8"))
+    lists["longest"] = sorted(lists["articles"], key=lambda page: -page["characters"])[:30]
+    pages = lists[sys.argv[1]]
     texts = {}
     for wiki in dict.fromkeys(page["wiki"] for page in pages):
         ids = [page["id"] for page in pages if page["wiki"] == wiki]
@@ -52,11 +55,11 @@ def main():
         for page in pages:
             text = texts.get((page["wiki"], page["id"]))
             if text is None:
-                missing += 1  # Deleted since then.
-                continue
-            different += hashlib.sha256(text.encode()).hexdigest() != page["sha256"]
+                missing, text = missing + 1, ""
+            else:
+                different += hashlib.sha256(text.encode()).hexdigest() != page["sha256"]
             output.write(json.dumps({"wiki": page["wiki"], "id": page["id"], "text": text}, ensure_ascii=False) + "\n")
-    print(f"{len(pages) - missing} pages written, {missing} no longer there, {different} with another text")
+    print(f"{len(pages)} pages written, {missing} of them empty because they were deleted, {different} with another text than in the report")
     sys.exit(different > 0)
 
 

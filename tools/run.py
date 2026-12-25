@@ -13,6 +13,7 @@ import os
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -81,8 +82,8 @@ def turns(versions, repetitions):
         yield from (versions[start:] + versions[:start])
 
 
-def threads(python, counts):
-    return [[python, version, "threads", "articles", ["--rounds", "1", "--threads", count]] for count in counts for version in turns(TWO, 3)]
+def threads(python, counts, versions=TWO):
+    return [[python, version, "threads", "articles", ["--rounds", "1", "--threads", count]] for count in counts for version in turns(versions, 3)]
 
 
 def time_import(setup, file):
@@ -102,9 +103,20 @@ def time_import(setup, file):
 SPECIAL = {
     "threads": lambda: threads("3.14t", ["1", "2", "4", "6", "8", "12", "18"]),
     "threads-3.15": lambda: threads("3.15t", ["1", "8"]),
+    "threads-faster-python": lambda: threads("3.14t", ["1", "2", "4", "6", "8", "12", "18"], ["faster-python"]),
+    "threads-ordinary": lambda: threads("3.14", ["1", "4"], THREE),
     "threads-few": lambda: threads("3.14t", ["1", "2", "4"]),  # For GitHub's machines, which have three or four cores.
-    "peak": lambda: [["3.14", version, "peak", "articles", ["--page", str(page)]] for page in range(30) for version in turns(TWO, 2)],
+    "peak": lambda: [["3.14", version, "peak", f"longest-{number}", []] for number in range(30) for version in turns(TWO, 2)],
 }
+
+
+def separate_files(setup, folder):
+    """Give each of the 30 longest articles a file of its own, for the series peak."""
+    lines = Path(setup["pages"]["articles"]).read_text(encoding="utf-8").splitlines(keepends=True)
+    for number, line in enumerate(sorted(lines, key=lambda line: -len(json.loads(line)["text"]))[:30]):
+        file = Path(folder, f"{number}.jsonl")
+        file.write_text(line, encoding="utf-8")
+        setup["pages"][f"longest-{number}"] = str(file)
 
 
 def main():
@@ -118,7 +130,10 @@ def main():
         if name == "import":
             time_import(setup, file)
         elif name in SPECIAL:
-            run_all(setup, file, SPECIAL[name](), once)
+            with tempfile.TemporaryDirectory() as folder:
+                if name == "peak":
+                    separate_files(setup, folder)
+                run_all(setup, file, SPECIAL[name](), once)
         else:
             job, pythons, versions, repetitions, pages, options = SERIES[name]
             versions = [version for version in versions if version in setup["versions"]]
