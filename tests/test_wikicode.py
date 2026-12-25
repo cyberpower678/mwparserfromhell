@@ -413,6 +413,33 @@ def test_replace_does_not_wrap_around():
     code = parse("[[z]] [[b]][[z]] [[b]]")
     code.replace("[[b]][[z]]", "x")
     assert "[[z]] x [[b]]" == str(code)
+    code = parse("{{t|[[b]]|see [[a]] and [[b]]}}")
+    code.replace("see [[a]] and [[b]]", "x")
+    assert "{{t|[[b]]|x}}" == str(code)
+
+
+@pytest.mark.parametrize("name", ["insert_before", "insert_after", "replace"])
+def test_find_emptied_node(name: str):
+    """a node without text inside of a value without text can be found"""
+    code = parse("<b>a</b>")
+    node = code.filter_text(matches="a")[0]
+    node.value = ""
+    assert code.contains(node)
+    getattr(code, name)(node, "x")
+    assert "<b>x</b>" == str(code)
+
+
+def test_replace_does_not_hit_the_wrong_node():
+    """a section can lose track of its nodes, but must not replace others"""
+    code = parse("a{{b}}c[[d]]")
+    section = code.get_sections()[0]
+    code.nodes.pop(-1)
+    try:
+        section.replace("c", "x")
+    except IndexError:
+        assert "a{{b}}c" == str(code)
+    else:
+        assert "a{{b}}x" == str(code)
 
 
 def test_filter_follows_changes():
