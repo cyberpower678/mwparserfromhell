@@ -1,4 +1,4 @@
-# The memory that the process needs for each of the 30 longest articles, on Linux. An earlier version of this file also ran the series keep.
+# The memory that the process needs for each of the 30 longest articles, on Linux. The first version of this file also ran the series keep.
 name: Memory
 on:
   push:
