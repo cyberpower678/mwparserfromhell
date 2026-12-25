@@ -237,7 +237,7 @@ def test_out_of_memory():
         check("=''a'''")
         # Gives up at once instead of trying the same routes again and again
         check("{|\\n" * 32)
-        check("[[a|" * 45 + "]]" * 45 + "<b " * 40)
+        check("[[a|" * 95 + "]]" * 95 + "<b " * 40)
         # Names that are not ASCII need memory to be compared
         check("<\\u00e4>b</\\u00c4></\\u00e4><li\\u00e4>c")
         # Too long for a new buffer, so it has to grow

@@ -28,8 +28,9 @@ SOFTWARE.
 #define MAX_SPARE_CAPACITY 1024
 
 /*
-    How many markers are handled, or characters read for nothing, before other threads
-    can run and signals are handled. That takes a few hundredths of a millisecond.
+    How many markers are handled, routes started, or characters read for nothing, before
+    other threads can run and signals are handled. That takes a few hundredths of a
+    millisecond.
 */
 #define WORK_WITHOUT_BREAK 1024
 
