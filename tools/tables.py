@@ -59,8 +59,13 @@ def times(old, new):
     return f"{factor:.1f}" if factor < 9.95 else f"{factor:.0f}"
 
 
-def show(value, digits=2):
-    return f"{value[0]:.{digits}f}"
+def show(value):
+    return f"{value[0]:.{2 if value[0] >= 0.1 else 3}f}"
+
+
+def as_code(step):
+    """The name of a step with its code marked as such."""
+    return re.sub(r'"(\w+)"|(\{\{[\w ]+\}\}|<\w+>|[\w.]+\(\w*\))', lambda match: f"`{match[1] or match[2]}`", step)
 
 
 def table(head, lines):
@@ -68,13 +73,22 @@ def table(head, lines):
     return "\n".join("| " + " | ".join(map(str, line)) + " |" for line in [head, align, *lines])
 
 
+def page_times(name, pages):
+    """For main and c-tree the median time of each page. pages.json has their lengths and languages, in the same order."""
+    times = {label: [statistics.median(values) for values in zip(*(row["pages_ns"] for row in pick(rows(name), label)), strict=True)] for label in ("main", "c-tree")}
+    assert all(len(values) == len(pages) for values in times.values()), "some pages of pages.json were not measured"
+    return times
+
+
 def steps():
     names = {
         "0.7.3": "0.7.3 from PyPI", "main": "**main** (`8375823`)", "crash-fixes": "`crash-fixes`", "faster-python": "`faster-python`",
         "tokens-in-c": "`c-tree`, text and tokens in C", "tree-in-c": "`c-tree`, tree in C too", "c-tree": "**`c-tree`**",
     }
-    main, lines = seconds(pick(rows("parse"), "main")), []
+    main, lines, there = seconds(pick(rows("parse"), "main")), [], {row["label"] for row in rows("parse")}
     for label, name in names.items():
+        if label not in there:  # prepare.py does not install the package from PyPI.
+            continue
         value = seconds(pick(rows("parse"), label))
         lines.append([name, show(value), f"{value[0] / 3:.2f} ms", "" if label == "main" else times(main, value)])
     return table(["Version", "3,000 articles, seconds", "One article, on average", "Times as fast as main"], lines)
@@ -95,8 +109,7 @@ def operations():
         found = rows(name)
         for step in found[0]["steps_ns"] if name != "bot" else [None]:
             old, middle, new = (seconds(pick(found, label), step) for label in ("main", "faster-python", "c-tree"))
-            what = title if step is None else "`" + step + "`" if step.endswith("()") or step == "str(code)" else step
-            lines.append([what, show(old), show(middle), show(new), times(old, middle), times(old, new)])
+            lines.append([title if step is None else as_code(step), show(old), show(middle), show(new), times(old, middle), times(old, new)])
     return table(["What", "main", "`faster-python`", "`c-tree`", "`faster-python`: times as fast", "`c-tree`: times as fast"], lines)
 
 
@@ -111,8 +124,7 @@ def threads():
 
 def lengths():
     texts = json.loads(PAGES.read_text(encoding="utf-8"))["articles"]
-    size, lines = [page["characters"] for page in texts], []
-    page = {label: [statistics.median(times) for times in zip(*(row["pages_ns"] for row in pick(rows("parse"), label)), strict=True)] for label in ("main", "c-tree")}
+    size, page, lines = [entry["characters"] for entry in texts], page_times("parse", texts), []
     limits = [0, 2_000, 5_000, 10_000, 20_000, 50_000, 10**9]
     for low, high in zip(limits, limits[1:]):
         chosen = [number for number, characters in enumerate(size) if low <= characters < high]
@@ -124,8 +136,7 @@ def lengths():
 
 def wikis():
     pages = json.loads(PAGES.read_text(encoding="utf-8"))["wikis"]
-    page = {label: [statistics.median(times) for times in zip(*(row["pages_ns"] for row in pick(rows("wikis"), label)), strict=True)] for label in ("main", "c-tree")}
-    lines = []
+    page, lines = page_times("wikis", pages), []
     for wiki in dict.fromkeys(entry["wiki"] for entry in pages):
         chosen = [number for number, entry in enumerate(pages) if entry["wiki"] == wiki]
         old, new = (sum(page[label][number] for number in chosen) / 1e6 for label in ("main", "c-tree"))
@@ -134,15 +145,21 @@ def wikis():
 
 
 def memory():
-    labels, lines = ("main", "faster-python", "c-tree"), []
-    for title, key in (("Peak while parsing, sum over the 3,000 articles", "peak_bytes"), ("The finished trees, sum", "tree_bytes")):
-        values = [sum(pick(rows("traced"), label)[0][key]) / 1e6 for label in labels]
-        lines.append([title, *(f"{value:,.0f} MB" for value in values), f"{100 * (values[2] / values[0] - 1):+.1f}%"])
-    longest = {label: statistics.median(statistics.median(row["peak_bytes"] - row["before_bytes"] for row in pick(rows("peak"), label) if row["page"] == page) for page in range(30)) / 1e6 for label in ("main", "c-tree")}
-    lines.append(["Whole process, parsing one of the 30 longest articles, median", f"{longest['main']:.1f} MB", "", f"{longest['c-tree']:.1f} MB", f"{100 * (longest['c-tree'] / longest['main'] - 1):+.1f}%"])
-    kept = {label: statistics.median(row["peak_bytes"] - row["before_bytes"] for row in pick(rows("keep"), label)) / 1e6 for label in ("main", "c-tree")}
-    lines.append(["Whole process, holding all 3,000 trees", f"{kept['main']:,.0f} MB", "", f"{kept['c-tree']:,.0f} MB", f"{100 * (kept['c-tree'] / kept['main'] - 1):+.1f}%"])
-    return table(["Memory", "main", "`faster-python`", "`c-tree`", "`c-tree` against main"], lines)
+    def line(title, old, new):
+        return [title, f"{old:,.0f} MB", f"{new:,.0f} MB", f"{100 * (new / old - 1):+.1f}%"]
+
+    def process(found, label):
+        """What the process needs beyond what it had before: per article the median of the runs, then the sum over the articles."""
+        found = pick(found, label)
+        return sum(statistics.median(row["peak_bytes"] - row["before_bytes"] for row in found if row.get("page") == page) for page in {row.get("page") for row in found}) / 1e6
+
+    asked = [sum(pick(rows("traced"), label)[0]["peak_bytes"]) / 1e6 for label in ("main", "c-tree")]
+    lines = [line("What the code asks for while it parses, at the peak: all 3,000 articles added up", *asked)]
+    for name, title in (("peak", "What the process needs to parse an article: the 30 longest added up"), ("keep", "What the process needs for the finished trees of all 3,000 articles")):
+        found = [json.loads(row) for row in (FOLDER / "github" / "memory-linux-x86-64" / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
+        for computer, series in (("on the Mac", rows(name)), ("on Linux", found)):
+            lines.append(line(f"{title}, {computer}", *(process(series, label) for label in ("main", "c-tree"))))
+    return table(["Memory", "main", "`c-tree`", "Difference"], lines)
 
 
 def github():
@@ -170,7 +187,7 @@ def main():
             try:
                 print(f"\n## {name}\n\n{function()}")
             except (FileNotFoundError, AssertionError) as error:
-                print(f"\n## {name}: not there yet ({type(error).__name__} {error})")
+                print(f"\n## {name}: not measured ({error})")
         elif f"<!-- table {name} -->" in text:
             text, count = re.subn(rf"(<!-- table {name} -->\n).*?(<!-- end -->)", lambda match, made=function(): f"{match[1]}{made}\n{match[2]}", text, flags=re.S)
             assert count == 1, name

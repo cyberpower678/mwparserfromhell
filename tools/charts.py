@@ -96,7 +96,8 @@ def threads(theme):
         points = [(left + count * across, top + height - value * up) for count, value in zip(counts, series[label], strict=True)]
         parts.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in points)}" fill="none" stroke="{theme[kind]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>')
         parts += [f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.5" fill="{theme[kind]}" stroke="{theme["surface"]}" stroke-width="2"/>' for x, y in points]
-        parts += [write(points[-1][0] + 12, points[-1][1] - 1, label, theme["ink"], 13, "start", 600), write(points[-1][0] + 12, points[-1][1] + 14, f"{series[label][-1]:,.0f}", theme["second"], 12)]
+        x, y = points[-1][0] + 12, min(points[-1][1], top + height - 16)  # Above the axis, whose numbers it would touch.
+        parts += [write(x, y - 1, label, theme["ink"], 13, "start", 600), write(x, y + 14, f"{series[label][-1]:,.0f}", theme["second"], 12)]
     parts.append(write(left + (WIDTH - left - right) / 2, top + height + 40, "Threads", theme["second"], 12, "middle"))
     text = "; ".join(f"{label}: " + ", ".join(f"{value:,.0f} with {count}" for count, value in zip(counts, values, strict=True)) for label, values in series.items())
     return page(top + height + 50, parts, f"Articles parsed per second by threads on free-threaded Python 3.14. {text}")
