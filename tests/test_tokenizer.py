@@ -32,6 +32,12 @@ from dataclasses import dataclass
 
 import pytest
 
+from mwparserfromhell.definitions import (
+    INVISIBLE_TAGS,
+    PARSER_BLACKLIST,
+    SINGLE,
+    URI_SCHEMES,
+)
 from mwparserfromhell.parser import contexts, tokens
 from mwparserfromhell.parser.builder import Builder
 from mwparserfromhell.parser.tokenizer import Tokenizer as PyTokenizer
@@ -148,6 +154,19 @@ def test_c_tokenizer_uses_c():
     assert CTokenizer is not None
     assert CTokenizer.USES_C is True
     assert CTokenizer().USES_C is True
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_same_definitions():
+    """both tokenizers know the same tags and URI schemes"""
+    assert CTokenizer is not None
+    texts = []
+    for tag in (*PARSER_BLACKLIST, *INVISIBLE_TAGS, *SINGLE, "b", "unknown"):
+        texts.append(f"<{tag}>''a''<{tag}>{{{{b}}}}</{tag}> </{tag}>")
+    for scheme in (*URI_SCHEMES, "unknown"):
+        texts.append(f"{scheme}:a {scheme}://b [{scheme}:c d] [{scheme}://e f]")
+    for text in texts:
+        assert PyTokenizer().tokenize(text) == CTokenizer().tokenize(text)
 
 
 def test_describe_context():
