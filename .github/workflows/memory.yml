@@ -1,4 +1,4 @@
-# The two memory series of PLAN.md that look at the whole process, on Linux.
+# The memory that the process needs for each of the 30 longest articles, on Linux. An earlier version of this file also ran the series keep.
 name: Memory
 on:
   push:
@@ -19,13 +19,13 @@ jobs:
         id: python
         with:
           python-version: "3.14"
-      - run: python tools/fetch_pages.py articles articles.jsonl
+      - run: python tools/fetch_pages.py longest longest.jsonl
       - name: Build the versions
         run: |
           python -m pip install -q setuptools
-          python tools/prepare.py lib articles.jsonl articles.jsonl "3.14=${{ steps.python.outputs.python-path }}"
+          python tools/prepare.py lib longest.jsonl longest.jsonl "3.14=${{ steps.python.outputs.python-path }}"
       - name: Measure
-        run: python tools/run.py lib/setup.json results-here --once peak keep
+        run: python tools/run.py lib/setup.json results-here --once peak
       - uses: actions/upload-artifact@v7
         with:
           name: memory-linux-x86-64
