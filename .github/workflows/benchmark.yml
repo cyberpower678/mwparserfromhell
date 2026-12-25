@@ -1,0 +1,75 @@
+# The measurements of PLAN.md on GitHub's machines. The results are kept in results/github.
+name: Benchmark
+on:
+  push:
+    branches: [performance]
+    paths: [.github/workflows/benchmark.yml, tools/bench.py, tools/run.py, tools/prepare.py, tools/fetch_pages.py]
+permissions:
+  contents: read
+
+jobs:
+  articles:
+    name: Download the articles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python tools/fetch_pages.py articles articles.jsonl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: articles
+          path: articles.jsonl
+          retention-days: 7
+
+  benchmark:
+    name: ${{ matrix.name }}
+    needs: articles
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86-64
+            runs-on: ubuntu-latest
+          - name: linux-arm
+            runs-on: ubuntu-24.04-arm
+          - name: windows
+            runs-on: windows-latest
+          - name: macos-intel
+            runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        id: free-threaded
+        with:
+          python-version: "3.14t"
+      - uses: actions/setup-python@v7.1.0
+        id: ordinary
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@v8
+        with:
+          name: articles
+      - name: Build the versions
+        shell: bash
+        env:
+          ORDINARY: ${{ steps.ordinary.outputs.python-path }}
+          FREE_THREADED: ${{ steps.free-threaded.outputs.python-path }}
+        run: |
+          "$ORDINARY" -m pip install -q setuptools
+          "$FREE_THREADED" -m pip install -q setuptools
+          "$ORDINARY" tools/prepare.py lib articles.jsonl articles.jsonl "3.14=$ORDINARY" "3.14t=$FREE_THREADED"
+      - name: Measure
+        run: python tools/run.py lib/setup.json results-here --once parse search bot threads-few
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.name }}
+          path: results-here
