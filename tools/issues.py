@@ -1,9 +1,9 @@
-"""Time the examples of three open issues with one version.
+"""Time the examples of four open issues with one version.
 
 Usage: python issues.py OUTPUT.jsonl --label NAME --commit HASH [--pages FOLDER]
 
 FOLDER holds the two pages that the issues name, as text: 286.txt is revision 69784 of simple.wikipedia.org, 195.txt is revision 537209 of
-wiki.archlinux.org, "Wireless network configuration" as it was on the day of the issue. Without it only issue 364 is tried.
+wiki.archlinux.org, "Wireless network configuration" as it was on the day of the issue. Without it only issues 364 and 128 are tried.
 """
 
 import argparse
@@ -25,6 +25,12 @@ def expand(code):
         else:
             replacement = ""
         code.replace(template, replacement)
+
+
+def insert_near_the_end(code):
+    """Issue 128 is about finding the place for an insertion in a long list of nodes: 200 insertions, all near the end of 8,000 nodes."""
+    for node in list(code.nodes)[-200:]:
+        code.insert_after(node, "x")
 
 
 def best(call, prepare=lambda: None, tries=3):
@@ -56,10 +62,11 @@ def main():
         text = (options.pages / "195.txt").read_text(encoding="utf-8")
         row["195"] = {copies: {"templates": len(mwparserfromhell.parse(text * copies).filter_templates(recursive=False)), "seconds": best(expand, lambda copies=copies: mwparserfromhell.parse(text * copies))} for copies in (1, 4)}
     row["364"] = {f"{size} KB": best(mwparserfromhell.parse, lambda size=size: "{{a|" * (size * 256)) for size in (4, 8, 16, 32)}
+    row["128"] = best(insert_near_the_end, lambda: mwparserfromhell.parse("{{a}}b" * 4000))
     row["control_s"].append(control())
     with options.output.open("a", encoding="utf-8") as output:
         output.write(json.dumps(row) + "\n")
-    print(row["label"], {key: row[key] for key in ("286", "195", "364") if key in row})
+    print(row["label"], {key: row[key] for key in ("286", "195", "364", "128") if key in row})
 
 
 if __name__ == "__main__":

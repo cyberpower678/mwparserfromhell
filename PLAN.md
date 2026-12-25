@@ -61,13 +61,17 @@ Others use those machines too, so only the ratio within one job counts.
 
 ## Changed later
 
-**The check for a slow computer, with threads.** Many threads slow the processor down for a moment, so the fixed work after such a run is nearly always more than 5% slower. For the two series
-with threads only the work before the run counts. This was changed while they ran, before anybody had looked at their results.
-
-**The series `peak` and `keep`, after their first runs.** They compared with the most memory the process had used before, and that was while it read the file with all articles, which hid a
-part of what the parsing needs. Now the process reads the file line by line, and `peak` keeps only one article. The first runs are in `peak-first.jsonl` and `keep-first.jsonl`. Both series
-were added on Linux, because the memory of a process depends on the system.
+**The check for a slow computer, with threads.** Many threads slow the processor down for a moment, so the fixed work after such a run is nearly always more than 5% slower. For the series with
+threads only the work before the run counts. This was changed while they ran, before anybody had looked at their results.
 
 **The commits of two branches, before the runs on the Mac.** Trying the project's open issues turned up two small faults in `faster-python` and `c-tree`, which were repaired the same morning. So their commits are
-`a2de3e1` and `538935f` instead of `7fe520d` and `5bade2a`. GitHub's machines had started with the old commits. They measured the new ones again, and both
-results are kept.
+`a2de3e1` and `538935f` instead of `7fe520d` and `5bade2a`. GitHub's machines had started with the old commits. They measured the new ones again, and both results are kept (`results/github-first`).
+
+**The memory of the process.** `peak` and `keep` compare with the most memory the process had used before. At first that was while it read the file with all articles, which hid a part of what the parsing needs. Now it
+reads the file line by line, and for `peak` each article has a file of its own. On Linux, the counter also included the program that started the process, so another one is used there. The runs before these corrections
+are in `results/superseded`.
+
+**GitHub's machines** had 2,999 articles, because one has been deleted since. Runs during a slow moment were not repeated there and still count.
+
+**Added after a review of the first version of the report:** threads with `faster-python` and with ordinary Python (`threads-faster-python`, `threads-ordinary`), the example of issue 128, and two scripts that compare what
+the versions return: `compare.py` for tokens, trees and text, `random_edits.py` for searches and changes. As a control, `compare.py` also ran with 0.7.3, which lacks three fixes of main: it differs.

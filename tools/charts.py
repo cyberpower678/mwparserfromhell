@@ -55,7 +55,7 @@ def bars(entries, theme, label, axis, ticks, left, reference=None):
 
 
 def steps(theme):
-    names = {"main": "main", "crash-fixes": "crash-fixes", "faster-python": "faster-python", "tokens-in-c": "c-tree: text and tokens in C", "tree-in-c": "c-tree: the tree in C too", "c-tree": "c-tree, complete"}
+    names = {"main": "main", "crash-fixes": "crash-fixes", "faster-python": "faster-python", "tokens-in-c": "c-tree, step 1: tokens in C", "tree-in-c": "c-tree, step 2: tree in C", "c-tree": "c-tree, complete"}
     entries = [(name, value := tables.seconds(tables.pick(tables.rows("parse"), key))[0], f"{value:.2f} s", "old" if key == "main" else "new") for key, name in names.items()]
     top = 6 if max(entry[1] for entry in entries) <= 6 else 8
     return bars(entries, theme, "Seconds to parse 3,000 articles: " + ", ".join(f"{name} {text}" for name, _, text, _ in entries), "Seconds to parse 3,000 articles, one after another (less is better)", range(top + 1), 205)
