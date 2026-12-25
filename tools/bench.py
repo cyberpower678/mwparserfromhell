@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -247,18 +248,21 @@ def traced(texts, options):
     return {"peak_bytes": peaks, "tree_bytes": trees}
 
 
-def process_peak():
-    """The most memory this process ever had in use, in bytes. Not on Windows."""
+def process_peak(start=False):
+    """The most memory this process had in use, in bytes. With start, Linux counts from now on; macOS cannot. Not on Windows."""
+    if sys.platform == "linux":  # Its ru_maxrss also counts the program that started this process.
+        if start:
+            Path("/proc/self/clear_refs").write_text("5")
+        return int(re.search(r"VmHWM:\s+(\d+)", Path("/proc/self/status").read_text())[1]) * 1024
     import resource
 
-    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return used if sys.platform == "darwin" else used * 1024
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
 def peak(texts, options):
     (text,) = texts
     mwparserfromhell.parse(text[:2000])
-    before, begin = process_peak(), clock()
+    before, begin = process_peak(start=True), clock()
     code = mwparserfromhell.parse(text)
     took, after = clock() - begin, process_peak()
     return {"characters": len(text), "ns": took, "before_bytes": before, "peak_bytes": after, "nodes": len(code.nodes)}
@@ -266,7 +270,7 @@ def peak(texts, options):
 
 def keep(texts, options):
     mwparserfromhell.parse(texts[0][:2000])
-    before = process_peak()
+    before = process_peak(start=True)
     trees = [mwparserfromhell.parse(text) for text in texts]
     return {"before_bytes": before, "peak_bytes": process_peak(), "trees": len(trees)}
 
