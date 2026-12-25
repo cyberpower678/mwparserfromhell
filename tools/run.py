@@ -36,9 +36,13 @@ SERIES = {  # name: (job, Pythons, versions, repetitions, pages, options)
 
 
 def slow(rows):
-    """For each row: was the computer more than 5% slower than usual, judged by the fixed work before and after the run, for the same Python?"""
-    usual = {python: statistics.median(value for row in rows if row["python"] == python for value in row["control_s"]) for python in {row["python"] for row in rows}}
-    return [max(row["control_s"]) > 1.05 * usual[row["python"]] for row in rows]
+    """For each row: was the computer more than 5% slower than usual, judged by the fixed work before and after the run, for the same Python?
+
+    With threads only the work before the run counts: many of them slow the processor down for a moment, so the work after it says nothing.
+    """
+    work = [row["control_s"][:1] if row["job"] == "threads" else row["control_s"] for row in rows]
+    usual = {python: statistics.median(value for row, values in zip(rows, work, strict=True) if row["python"] == python for value in values) for python in {row["python"] for row in rows}}
+    return [max(values) > 1.05 * usual[row["python"]] for row, values in zip(rows, work, strict=True)]
 
 
 def run(setup, file, python, version, job, pages, options):

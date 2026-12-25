@@ -59,8 +59,14 @@ Others use those machines too, so only the ratio within one job counts.
   process is run again. Both runs are kept and mentioned.
 - Everything that got slower or larger is reported.
 
-## Changed before the runs on the Mac
+## Changed later
 
-Trying the project's open issues turned up two small faults in `faster-python` and `c-tree`, which were repaired the same morning. So their commits are
+**The check for a slow computer, with threads.** Many threads slow the processor down for a moment, so the fixed work after such a run is nearly always more than 5% slower. For the two series
+with threads only the work before the run counts. This was changed while they ran, before anybody had looked at their results.
+
+**The series `peak`, after its first runs.** They compared with the most memory the process had used before, and that was while it read the file with all articles, which hid a part of what
+the parsing needs. Now the process reads one article only. The first runs are in `peak-first.jsonl`.
+
+**The commits of two branches, before the runs on the Mac.** Trying the project's open issues turned up two small faults in `faster-python` and `c-tree`, which were repaired the same morning. So their commits are
 `a2de3e1` and `538935f` instead of `7fe520d` and `5bade2a`. GitHub's machines had started with the old commits. They measured the new ones again, and both
 results are kept.

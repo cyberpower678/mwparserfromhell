@@ -256,7 +256,7 @@ def process_peak():
 
 
 def peak(texts, options):
-    text = sorted(texts, key=len)[-1 - options.page]
+    (text,) = texts
     mwparserfromhell.parse(text[:2000])
     before, begin = process_peak(), clock()
     code = mwparserfromhell.parse(text)
@@ -269,6 +269,23 @@ def keep(texts, options):
     before = process_peak()
     trees = [mwparserfromhell.parse(text) for text in texts]
     return {"before_bytes": before, "peak_bytes": process_peak(), "trees": len(trees)}
+
+
+def read_pages(options):
+    """The texts, and the SHA-256 of the file. For the job peak only the one page, or the memory for the others would hide what it needs."""
+    digest, texts, lengths = hashlib.sha256(), [], []
+    with options.pages.open("rb") as file:
+        for number, line in enumerate(file):
+            digest.update(line)
+            text = json.loads(line)["text"]
+            lengths.append((len(text), number))
+            if options.job != "peak" and number % options.every == 0:
+                texts.append(text)
+    if options.job == "peak":
+        wanted = sorted(lengths)[-1 - options.page][1]
+        with options.pages.open("rb") as file:
+            texts = [json.loads(line)["text"] for number, line in enumerate(file) if number == wanted]
+    return texts, digest.hexdigest()
 
 
 JOBS = {job.__name__: job for job in (parse, tokenize, split, search, edit, bot, threads, traced, peak, keep)}
@@ -302,15 +319,14 @@ def main():
     options = arguments.parse_args()
     if CTokenizer is None:
         raise SystemExit("this version has no C tokenizer")
-    raw = options.pages.read_bytes()
-    texts = [json.loads(line)["text"] for line in raw.decode("utf-8").splitlines()][:: options.every]
+    texts, digest = read_pages(options)
     if options.no_gc:
         gc.disable()
     started, before = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), control()
     result = JOBS[options.job](texts, options)
     row = {
         "job": options.job, "label": options.label, "commit": options.commit, "pages": len(texts),
-        "characters": sum(map(len, texts)), "pages_sha256": hashlib.sha256(raw).hexdigest(), "rounds": options.rounds,
+        "characters": sum(map(len, texts)), "pages_sha256": digest, "rounds": options.rounds,
         "garbage_collection": gc.isenabled(), "python": sys.version, "gil": getattr(sys, "_is_gil_enabled", lambda: True)(),
         "system": f"{platform.system()} {platform.release()} {platform.machine()}", "processor": processor(), "cores": os.cpu_count(),
         "started": started, "control_s": [before, control()], "load": getattr(os, "getloadavg", tuple)(), **result,
