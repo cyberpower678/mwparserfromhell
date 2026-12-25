@@ -72,26 +72,52 @@ class Wikicode(StringMixIn):
     def __str__(self) -> str:
         return "".join([str(node) for node in self.nodes])
 
+    @overload
     @staticmethod
     def _get_children(
-        node: Node, restrict: type | None = None, skip_text: bool = False
-    ) -> Generator[Node]:
+        node: Node,
+        contexts: Literal[False] = False,
+        restrict: type | None = None,
+        parent: Wikicode | None = None,
+        skip_text: bool = False,
+    ) -> Generator[Node]: ...
+
+    @overload
+    @staticmethod
+    def _get_children(
+        node: Node,
+        contexts: Literal[True],
+        restrict: type | None = None,
+        parent: Wikicode | None = None,
+        skip_text: bool = False,
+    ) -> Generator[tuple[Wikicode | None, Node]]: ...
+
+    @staticmethod
+    def _get_children(
+        node: Node,
+        contexts: bool = False,
+        restrict: type | None = None,
+        parent: Wikicode | None = None,
+        skip_text: bool = False,
+    ) -> Generator[tuple[Wikicode | None, Node] | Node]:
         """Iterate over all child :class:`.Node`\\ s of a given *node*.
 
         With *skip_text*, the :class:`.Text` nodes among them are left out.
         """
-        yield node
+        yield (parent, node) if contexts else node
         if restrict and isinstance(node, restrict):
             return
         for code in node.__children__():
             for child in code.nodes:
                 # Most nodes are Text, which has no children, so it gets no
                 # generator of its own.
-                if type(child) is Text:
-                    if not skip_text:
-                        yield child
-                else:
-                    yield from Wikicode._get_children(child, restrict, skip_text)
+                if type(child) is not Text:
+                    sub = Wikicode._get_children(
+                        child, contexts, restrict, code, skip_text
+                    )
+                    yield from sub
+                elif not skip_text:
+                    yield (code, child) if contexts else child
 
     @staticmethod
     def _slice_replace(code: Wikicode, index: slice, old: str, new: str) -> None:
@@ -146,7 +172,9 @@ class Wikicode(StringMixIn):
             inodes = (
                 (i, child)
                 for i, node in enumerate(list(self.nodes))
-                for child in self._get_children(node, restrict, skip_text)
+                for child in self._get_children(
+                    node, restrict=restrict, skip_text=skip_text
+                )
             )
         else:
             inodes = enumerate(self.nodes)

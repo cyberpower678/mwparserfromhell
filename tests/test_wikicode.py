@@ -442,6 +442,21 @@ def test_replace_does_not_hit_the_wrong_node():
         assert "a{{b}}x" == str(code)
 
 
+def test_get_children_with_contexts():
+    """other programs use this internal method to find the parent of each node"""
+    code = parse("{{a|b[[c]]}}")
+    found = Wikicode._get_children(code.get(0), contexts=True, parent=code)
+    assert [
+        (code, code.get(0)),
+        ("a", "a"),
+        ("b[[c]]", "b"),
+        ("b[[c]]", "[[c]]"),
+        ("c", "c"),
+    ] == list(found)
+    found = Wikicode._get_children(code.get(0), True, Template, code)
+    assert [(code, code.get(0))] == list(found)
+
+
 def test_filter_follows_changes():
     """ifilter() should only look for children once it gets to them"""
     code = parse("a{{b|c}}[[d]]")
