@@ -10,9 +10,9 @@ How much faster are the three branches than the library's main branch, at what, 
 |---|---|---|
 | `main` | `8375823` | The library's main branch on 22 December 2026 (0.7.4, not released) |
 | `crash-fixes` | `9e74182` | main and 4 commits |
-| `faster-python` | `7fe520d` | main and 5 commits |
+| `faster-python` | `a2de3e1` | main and 7 commits |
 | `tokens-in-c`, `tree-in-c` | `5711a9c`, `691de6c` | The first and second commit of `c-tree` that are not in the other two branches |
-| `c-tree` | `5bade2a` | All three branches together |
+| `c-tree` | `538935f` | All three branches together |
 | `0.7.3` | PyPI | The released wheel. It shows whether a build made here is a fair "before" |
 
 Earlier timings of these branches on the same Mac, from 23 and 24 December and without garbage collection, are known: about 5.1 seconds for main, 3.1 for
@@ -58,3 +58,9 @@ Others use those machines too, so only the ratio within one job counts.
 - Every process times a fixed piece of work before and after, which has nothing to do with the library. If that is more than 5% slower than usual, the
   process is run again. Both runs are kept and mentioned.
 - Everything that got slower or larger is reported.
+
+## Changed before the runs on the Mac
+
+Trying the project's open issues turned up two small faults in `faster-python` and `c-tree`, which were repaired the same morning. So their commits are
+`a2de3e1` and `538935f` instead of `7fe520d` and `5bade2a`. GitHub's machines had started with the old commits. They measured the new ones again, and both
+results are kept.

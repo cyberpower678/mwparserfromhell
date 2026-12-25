@@ -2,6 +2,8 @@
 
 Usage: python tables.py RESULTS_FOLDER            print them
        python tables.py RESULTS_FOLDER README.md  write each between its markers, <!-- table NAME --> and <!-- end -->
+
+RESULTS_FOLDER is results, or a folder that run.py wrote to.
 """
 
 import json
@@ -13,7 +15,8 @@ from pathlib import Path
 
 from run import slow
 
-FOLDER = Path(__file__).parents[1] / "results"
+PAGES = Path(__file__).parents[1] / "pages.json"
+FOLDER = PAGES.with_name("results")
 COMPUTERS = {"linux-x86-64": "Linux, x86-64", "linux-arm": "Linux, ARM", "windows": "Windows", "macos-intel": "Mac, Intel"}
 
 
@@ -23,8 +26,9 @@ def python_of(row):
 
 @cache
 def rows(name):
-    """The runs of one series on the Mac, without those that met a slow computer (see PLAN.md)."""
-    found = [json.loads(line) for line in (FOLDER / "mac" / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
+    """The runs of one series on the main computer, without those that met a slow computer (see PLAN.md)."""
+    folder = FOLDER / "mac" if (FOLDER / "mac").is_dir() else FOLDER
+    found = [json.loads(line) for line in (folder / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
     if "control_s" in found[0]:
         found = [row for row, bad in zip(found, slow(found), strict=True) if not bad]
     return found
@@ -106,7 +110,7 @@ def threads():
 
 
 def lengths():
-    texts = json.loads((FOLDER.parent / "pages.json").read_text(encoding="utf-8"))["articles"]
+    texts = json.loads(PAGES.read_text(encoding="utf-8"))["articles"]
     size, lines = [page["characters"] for page in texts], []
     page = {label: [statistics.median(times) for times in zip(*(row["pages_ns"] for row in pick(rows("parse"), label)), strict=True)] for label in ("main", "c-tree")}
     limits = [0, 2_000, 5_000, 10_000, 20_000, 50_000, 10**9]
@@ -119,7 +123,7 @@ def lengths():
 
 
 def wikis():
-    pages = json.loads((FOLDER.parent / "pages.json").read_text(encoding="utf-8"))["wikis"]
+    pages = json.loads(PAGES.read_text(encoding="utf-8"))["wikis"]
     page = {label: [statistics.median(times) for times in zip(*(row["pages_ns"] for row in pick(rows("wikis"), label)), strict=True)] for label in ("main", "c-tree")}
     lines = []
     for wiki in dict.fromkeys(entry["wiki"] for entry in pages):

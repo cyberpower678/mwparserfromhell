@@ -15,8 +15,8 @@ from pathlib import Path
 REPOSITORY = "https://github.com/cyberpower678/mwparserfromhell"
 VERSIONS = {
     "main": "83758238bd392847816d269652e60eddc1561949", "crash-fixes": "9e7418221b73a6d919ceee1c5dfbe93c37516160",
-    "faster-python": "7fe520db7d409153baa6cc16a65f6f13f3e2591d", "tokens-in-c": "5711a9cddc57e3333eccbd0d039241e3ed283bd2",
-    "tree-in-c": "691de6c9fe3952ee03db8b82496f03fe336e2bda", "c-tree": "5bade2ab97b66630d5eb0bb326b3435941d08d0c",
+    "faster-python": "a2de3e1d95d34616a1003bcf9cde0fe6c4921113", "tokens-in-c": "5711a9cddc57e3333eccbd0d039241e3ed283bd2",
+    "tree-in-c": "691de6c9fe3952ee03db8b82496f03fe336e2bda", "c-tree": "538935f6f466fe8f03e7fd11a58602e3d940e5d4",
 }
 
 
