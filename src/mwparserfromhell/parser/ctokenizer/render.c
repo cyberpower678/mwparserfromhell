@@ -94,6 +94,10 @@ render_optional(Output *out, PyObject *obj, PyObject *name, PyObject *separator)
 
 /*
     Render each item of a list, which may change while other code runs.
+
+    Free-threaded builds use a copy, because other threads can change the list at any
+    time. Reading it without its lock, as PyList_GetItemRef() does, can crash
+    Python 3.14 while another thread inserts an item (CPython issue 129069).
 */
 static int
 render_items(Output *out, PyObject *items, PyObject *separator)
@@ -103,21 +107,20 @@ render_items(Output *out, PyObject *items, PyObject *separator)
     int result = 0;
 
     if (PyList_CheckExact(items) || Py_IS_TYPE(items, SmartListType)) {
+#ifdef Py_GIL_DISABLED
+        list = PyList_GetSlice(items, 0, PY_SSIZE_T_MAX);
+#else
         list = Py_NewRef(items);
+#endif
     } else {
         /* A ListProxy keeps its items elsewhere. */
         list = PySequence_List(items);
-        if (!list) {
-            return -1;
-        }
+    }
+    if (!list) {
+        return -1;
     }
     for (i = 0; !result && i < PyList_GET_SIZE(list); i++) {
-        item = PyList_GetItemRef(list, i);
-        if (!item) {
-            /* Another thread made the list shorter. A loop in Python ends then, too. */
-            PyErr_Clear();
-            break;
-        }
+        item = Py_NewRef(PyList_GET_ITEM(list, i));
         if ((separator && add_piece(out, separator)) || render_any(out, item)) {
             result = -1;
         }
@@ -402,10 +405,12 @@ get_only_text(PyObject *nodes)
 {
     PyObject *node, *text = NULL;
 
-    if (!Py_IS_TYPE(nodes, SmartListType) || PyList_GET_SIZE(nodes) != 1) {
+    if (!Py_IS_TYPE(nodes, SmartListType)) {
         return NULL;
     }
-    node = PyList_GetItemRef(nodes, 0);
+    Py_BEGIN_CRITICAL_SECTION(nodes);
+    node = PyList_GET_SIZE(nodes) == 1 ? Py_NewRef(PyList_GET_ITEM(nodes, 0)) : NULL;
+    Py_END_CRITICAL_SECTION();
     if (node && Py_IS_TYPE(node, TextType)) {
         text = PyObject_GetAttr(node, str__value);
     }

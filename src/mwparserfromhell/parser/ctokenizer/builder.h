@@ -25,16 +25,6 @@ SOFTWARE.
 #include "common.h"
 #include "tokens.h"
 
-/* This compatibility function returns a new reference, and was added in 3.13. */
-
-#if PY_VERSION_HEX < 0x030D0000
-static inline PyObject *
-PyList_GetItemRef(PyObject *list, Py_ssize_t index)
-{
-    return Py_XNewRef(PyList_GetItem(list, index));
-}
-#endif
-
 /* The library's own classes, and the names of their private attributes */
 
 #define FOR_EACH_NODE(X)                                                               \
