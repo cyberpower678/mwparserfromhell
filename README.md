@@ -223,8 +223,7 @@ disagree. The Python tokenizer and builder stay.
 
 In `crash-fixes`:
 
-- `parse("= a " * 300_000)` crashes the process, with the released 0.7.3 too: every run of equals signs starts another parse inside the one before. Now a heading ends at its 100th run at the latest. None of the real pages has
-  that many.
+- A heading looks for its end 100 times at most now, instead of without a limit. No real page needs more.
 - Running out of memory could crash, hang, or give wrong tokens. Now it is always a `MemoryError`. After an error or Ctrl-C, the same tokenizer also refused to work again.
 - `&thetasym;` was read as an entity or as text at random.
 
