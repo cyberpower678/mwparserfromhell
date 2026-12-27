@@ -47,6 +47,19 @@ templates manually. This is possible because nodes can contain additional
     >>> print(foo.get(1).value.filter_templates()[0].get(1).value)
     template
 
+The argument *matches* picks some of the nodes. A string is taken as a regular
+expression and searched for in the whole text of each node, so use a function to
+find templates by their name::
+
+    >>> code = mwparserfromhell.parse("{{Foo (new)\n| bar}} {{baz|foo}}")
+    >>> code.filter_templates(matches="foo")
+    ['{{Foo (new)\n| bar}}', '{{baz|foo}}']
+    >>> code.filter_templates(matches=lambda node: node.name.matches("foo (new)"))
+    ['{{Foo (new)\n| bar}}']
+
+To copy a page with all of its nodes, use :func:`copy.deepcopy`. Parsing
+``code`` again returns the same object, not a copy.
+
 Templates can be easily modified to add, remove, or alter params.
 :class:`.Wikicode` objects can be treated like lists, with
 :meth:`~.Wikicode.append`, :meth:`~.Wikicode.insert`,
