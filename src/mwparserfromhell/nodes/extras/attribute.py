@@ -85,6 +85,21 @@ class Attribute(StringMixIn):
             return "'"
         return "\"'"  # Either acceptable, " preferred over '
 
+    @staticmethod
+    def _fit_quotes(quotes: str | None, value: Wikicode | None) -> str | None:
+        """Return *quotes*, or the other kind if only that does not end in *value*."""
+        if quotes and value:
+            # pylint: disable-next=cyclic-import,import-outside-toplevel
+            from .. import Argument, Template
+
+            # These are replaced by something else before the quotes are looked at
+            nodes = [n for n in value.nodes if not isinstance(n, (Argument, Template))]
+            val = "".join(str(node) for node in nodes)
+            other = "'" if quotes == '"' else '"'
+            if quotes in val and other not in val:
+                return other
+        return quotes
+
     def _set_padding(self, attr: str, value: str) -> None:
         """Setter for the value of a padding attribute."""
         if not value:
@@ -126,6 +141,7 @@ class Attribute(StringMixIn):
             quotes = self._value_needs_quotes(code)
             if quotes and (not self.quotes or self.quotes not in quotes):
                 self._quotes = quotes[0]
+            self._quotes = self._fit_quotes(self._quotes, code)
             self._value = code
 
     @property
