@@ -602,6 +602,233 @@ def test_remove():
         node27.remove(node28.get(1))
 
 
+@pytest.mark.parametrize(
+    "text, end, before_last",
+    [
+        # The equal signs are in one column
+        (
+            "{{a\n| b    = c\n| long = d\n| e    = f\n}}",
+            "{{a\n| b    = c\n| long = d\n| e    = f\n| new  = x\n}}",
+            "{{a\n| b    = c\n| long = d\n| new  = x\n| e    = f\n}}",
+        ),
+        (
+            "{{a\n |b =c\n |de=f\n}}",
+            "{{a\n |b =c\n |de=f\n |new =x\n}}",
+            "{{a\n |b =c\n |new =x\n |de=f\n}}",
+        ),
+        # Most, but not all of them are
+        (
+            "{{a\n|b   = c\n|bcd = d\n|bcdef = e\n|bc  = f\n}}",
+            "{{a\n|b   = c\n|bcd = d\n|bcdef = e\n|bc  = f\n|new = x\n}}",
+            "{{a\n|b   = c\n|bcd = d\n|bcdef = e\n|new = x\n|bc  = f\n}}",
+        ),
+        # The closing braces are indented less than the pipes
+        (
+            "{{a\n | b = c\n | de = f\n}}",
+            "{{a\n | b = c\n | de = f\n | new = x\n}}",
+            "{{a\n | b = c\n | new = x\n | de = f\n}}",
+        ),
+        # The closing braces have no space or line of their own, or only they do
+        (
+            "{{a |b=c |d=e}}",
+            "{{a |b=c |d=e |new=x}}",
+            "{{a |b=c |new=x |d=e}}",
+        ),
+        (
+            "{{a|b=c|d=e }}",
+            "{{a|b=c|d=e|new=x }}",
+            "{{a|b=c|new=x|d=e }}",
+        ),
+        (
+            "{{a\n| b = c\n| d = e}}",
+            "{{a\n| b = c\n| d = e\n| new = x}}",
+            "{{a\n| b = c\n| new = x\n| d = e}}",
+        ),
+        (
+            "{{a|\n b = c |\n d = e\n}}",
+            "{{a|\n b = c |\n d = e |\n new = x\n}}",
+            "{{a|\n b = c |\n new = x |\n d = e\n}}",
+        ),
+        # There is only one other parameter
+        ("{{a |b=c}}", "{{a |b=c |new=x}}", "{{a |new=x |b=c}}"),
+        ("{{a|b=c }}", "{{a|b=c |new=x }}", "{{a|new=x |b=c }}"),
+        ("{{a\n|b=c}}", "{{a\n|b=c\n|new=x}}", "{{a\n|new=x\n|b=c}}"),
+        # Nobody sees the spaces at the end of a line
+        (
+            "{{a\n| b = c \n| d = e\n| f = g }}",
+            "{{a\n| b = c \n| d = e\n| f = g\n| new = x }}",
+            "{{a\n| b = c \n| d = e\n| new = x\n| f = g }}",
+        ),
+        # Empty values
+        (
+            "{{a\n| b =\n| c =\n| d = e\n}}",
+            "{{a\n| b =\n| c =\n| d = e\n| new = x\n}}",
+            "{{a\n| b =\n| c =\n| new = x\n| d = e\n}}",
+        ),
+        ("{{a |b= |c=d}}", "{{a |b= |c=d |new=x}}", "{{a |b= |new=x |c=d}}"),
+        ("{{a|b= c|d= }}", "{{a|b= c|d= |new= x}}", "{{a|b= c|new= x|d= }}"),
+        # No clear convention
+        (
+            "{{a|b=c |d=e|f=g\n}}",
+            "{{a|b=c |d=e|f=g\n|new=x\n}}",
+            "{{a|b=c |d=e|new=x|f=g\n}}",
+        ),
+        # The whitespace is a part of the last value, or of its name
+        ("{{a |b=c |d}}", "{{a |b=c |d|new=x}}", "{{a |b=c |new=x |d}}"),
+        (
+            "{{a\n |b=c\n |d\n}}",
+            "{{a\n |b=c\n |d\n|new=x\n}}",
+            "{{a\n |b=c\n |new=x\n |d\n}}",
+        ),
+        (
+            "{{a |b=c |d=e\xa0}}",
+            "{{a |b=c |d=e\xa0 |new=x}}",
+            "{{a |b=c |new=x |d=e\xa0}}",
+        ),
+    ],
+)
+def test_add_spacing(text, end, before_last):
+    """test that Template.add() spaces and lines up a new parameter like the others"""
+    node1, node2, node3 = (parse(text).filter_templates()[0] for _ in range(3))
+    node1.add("new", "x")
+    node2.add("new", "x", after=node2.params[-1])
+    node3.add("new", "x", before=node3.params[-1])
+    assert end == node1
+    assert end == node2
+    assert before_last == node3
+
+
+@pytest.mark.parametrize(
+    "text, name, value, expected",
+    [
+        ("{{a\n| b = c\n}}", "x", "y\n", "{{a\n| b = c\n| x = y\n| x2 = y\n}}"),
+        ("{{a\n| b = c\n}}", " x", " y ", "{{a\n| b = c\n| x = y \n| x2 = y \n}}"),
+        ("{{a | b = c }}", " x", " y ", "{{a | b = c | x = y | x2 = y }}"),
+        ("{{a|b=c}}", " x", " y", "{{a|b=c| x= y| x2= y}}"),
+        ("{{a\n| b = c\n}}", "x", "\n*y", "{{a\n| b = c\n| x =\n*y\n| x2 =\n*y\n}}"),
+        # An empty value has whitespace only once
+        ("{{a | b = c }}", "x", "", "{{a | b = c | x = | x2 = }}"),
+        ("{{a|b= c}}", "x", "", "{{a|b= c|x= |x2= }}"),
+        ("{{a |b=c}}", "x", " ", "{{a |b=c |x= |x2= }}"),
+        ("{{a\n| b = c\n}}", "x", "", "{{a\n| b = c\n| x = \n| x2 = \n}}"),
+        (
+            "{{a|\n b = c |\n d = e\n}}",
+            "x",
+            "",
+            "{{a|\n b = c |\n d = e |\n x = |\n x2 = \n}}",
+        ),
+    ],
+)
+def test_add_with_whitespace(text, name, value, expected):
+    """test that whitespace does not pile up if names and values bring their own"""
+    node = parse(text).filter_templates()[0]
+    node.add(name, value)
+    node.add(name + "2", value)
+    assert expected == node
+
+
+def test_add_copies():
+    """test that a template can be copied by adding its parameters one by one"""
+    text = "{{a\n| b = 1\n| c =\n| d = \n\n|  e  =  2  \n| f =\n* 3\n}}"
+    copied = Template("a\n")
+    for param in parse(text).filter_templates()[0].params:
+        copied.add(param.name, param.value)
+    assert text == copied
+
+
+@pytest.mark.parametrize(
+    "name, value, expected",
+    [
+        ("b", "x\n", "{{a\n  | b = x\n  | d = e\n}}"),
+        ("d", "x\n", "{{a\n  | b = c\n  | d = x\n}}"),
+        ("d", "x ", "{{a\n  | b = c\n  | d = x \n}}"),
+        ("new", "x\n", "{{a\n  | b = c\n  | d = e\n  | new = x\n}}"),
+    ],
+)
+def test_add_keeps_indentation(name, value, expected):
+    """test that a line end in a value does not take the indentation from the pipe"""
+    node = parse("{{a\n  | b = c\n  | d = e\n}}").filter_templates()[0]
+    node.add(name, value)
+    assert expected == node
+
+
+def test_heading_at_end_of_value():
+    """test that a heading at the end of a value keeps its line end
+
+    MediaWiki does not see a pipe or closing braces in the line of a heading.
+    """
+    node = parse("{{a |b=c |d=e |f=\n== g ==\n}}").filter_templates()[0]
+    node.add("h", "\n== i ==")
+    assert "{{a |b=c |d=e |f=\n== g ==\n|h=\n== i ==\n}}" == node
+    node.add("d", "\n== j ==")
+    assert "{{a |b=c |d=\n== j ==\n|f=\n== g ==\n|h=\n== i ==\n}}" == node
+    node = parse("{{a |b=\nc |d=e}}").filter_templates()[0]
+    node.add("b", "== f ==")
+    assert "{{a |b=\n== f ==\n|d=e}}" == node
+
+
+def test_add_at_end_keeps_nodes():
+    """test that Template.add() does not change a node that others can use too"""
+    node = parse("{{a|b=c|d=e }}").filter_templates()[0]
+    value = node.get("d").value
+    text = value.get(0)
+    node.add("f", "g")
+    assert "{{a|b=c|d=e|f=g }}" == node
+    assert value is node.get("d").value
+    assert "e " == text
+
+
+@pytest.mark.parametrize("text", ["{{a|b|c=d |e=f}}", "{{a|c=d |e=f}}"])
+def test_add_at_end_keeps_other_values(text):
+    """test that only the last value changes, even if another one was made of it"""
+    node = parse(text).filter_templates()[0]
+    node.add("1", node.get("e").value, before="c")
+    node.add("g", "h")
+    assert "{{a|f|c=d |e=f |g=h}}" == node
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("{{a |b=c |d=e}}", "{{a |b=c |d=e |x=e}}"),
+        ("{{a\n| b = c\n| d = e}}", "{{a\n| b = c\n| d = e\n| x = e}}"),
+    ],
+)
+def test_add_last_value_again(text, expected):
+    """test that a new parameter at the end can have the value of the last one"""
+    node = parse(text).filter_templates()[0]
+    node.add("x", node.get("d").value)
+    assert expected == node
+
+
+@pytest.mark.parametrize(
+    "text, value, expected",
+    [
+        ("{{a}}", "{x}", "{{a|new={x} }}"),
+        ("{{a |b=c |d=e}}", "{x}", "{{a |b=c |d=e |new={x} }}"),
+        ("{{a |b=c |d=e}}", "{{x}}", "{{a |b=c |d=e |new={{x}}}}"),
+        ("{{a|b=c\n}}", "{x}", "{{a|b=c\n|new={x}\n}}"),
+        ("{{a |b=c |d=e}}", "http://f/{x}", "{{a |b=c |d=e |new=http://f/{x} }}"),
+        ("{{a|b=c}}", "http://f/{{x}}", "{{a|b=c|new=http://f/{{x}}}}"),
+        ("{{a|b=c}}", "{{{x}}}", "{{a|b=c|new={{{x}}}}}"),
+    ],
+)
+def test_add_value_with_brace_at_end(text, value, expected):
+    """test that a brace at the end of a new value does not close the template"""
+    node = parse(text).filter_templates()[0]
+    node.add("new", value)
+    assert expected == node
+    assert value == parse(str(node)).filter_templates()[0].get("new").value.strip()
+
+
+def test_change_value_to_one_with_brace_at_end():
+    """test that a brace at the end of a changed value does not close the template"""
+    node = parse("{{a|b=c|d=e}}").filter_templates()[0]
+    node.add("b", "{x}")
+    node.add("d", "{y}")
+    assert "{{a|b={x}|d={y} }}" == node
+
+
 def test_formatting():
     """test realistic param manipulation with complex whitespace formatting
     (assumes that parsing works correctly)"""
