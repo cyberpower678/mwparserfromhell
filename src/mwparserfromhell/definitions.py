@@ -24,6 +24,8 @@ Contains data about certain markup, like HTML tags and external links.
 When updating this file, please also update the the C tokenizer version:
 - mwparserfromhell/parser/ctokenizer/definitions.c
 - mwparserfromhell/parser/ctokenizer/definitions.h
+
+To see what is new in MediaWiki, run scripts/compare_definitions.py.
 """
 
 from __future__ import annotations
