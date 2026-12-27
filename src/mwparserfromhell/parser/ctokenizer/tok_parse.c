@@ -539,13 +539,6 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
         }
         self->head++;
         slashes = (Tokenizer_read(self, 0) == '/' && Tokenizer_read(self, 1) == '/');
-        if (slashes) {
-            if (Tokenizer_emit_text(self, "//")) {
-                Textbuffer_dealloc(buffer);
-                return -1;
-            }
-            self->head += 2;
-        }
         scheme = Textbuffer_render(buffer);
         Textbuffer_dealloc(buffer);
         if (!scheme) {
@@ -556,7 +549,16 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
             Tokenizer_fail_route(self);
             return 0;
         }
+        if (is_scheme(scheme, 0)) {
+            slashes = 0; // They are not required, so they are a part of the address
+        }
         Py_DECREF(scheme);
+        if (slashes) {
+            if (Tokenizer_emit_text(self, "//")) {
+                return -1;
+            }
+            self->head += 2;
+        }
     }
     return 0;
 }
@@ -608,6 +610,9 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
         Textbuffer_dealloc(scheme_buffer);
         FAIL_ROUTE(0);
         return 0;
+    }
+    if (is_scheme(scheme, 0)) {
+        slashes = 0; // They are not required, so they are a part of the address
     }
     Py_DECREF(scheme);
     new_context = self->topstack->context | LC_EXT_LINK_URI;
@@ -687,6 +692,35 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
 }
 
 /*
+    Return whether nothing that can be a host follows after a URI scheme.
+*/
+static int
+Tokenizer_is_host_missing(Tokenizer *self, int brackets)
+{
+    Py_ssize_t reset = self->head;
+    Py_UCS4 this = Tokenizer_read(self, 0), next;
+    int missing;
+
+    while (!brackets && (this == ',' || this == ';' || this == '\\' || this == '.' ||
+                         this == ':' || this == '!' || this == '?' || this == ')')) {
+        // Punctuation is not a part of the link if there is nothing after it
+        self->head++;
+        this = Tokenizer_read(self, 0);
+    }
+    next = Tokenizer_read(self, 1);
+    if (this == '<' && next == '!' && Tokenizer_read(self, 2) == '-' &&
+        Tokenizer_read(self, 3) == '-') {
+        missing = 0; // The host can be after a comment
+    } else if (this == '>') {
+        missing = !brackets;
+    } else {
+        missing = Tokenizer_is_uri_end(self, this, next);
+    }
+    self->head = reset;
+    return missing;
+}
+
+/*
     Really parse an external link.
 */
 static PyObject *
@@ -702,11 +736,7 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
     if (BAD_ROUTE) {
         return NULL;
     }
-    this = Tokenizer_read(self, 0);
-    if (!this || this == '\n' || this == ' ' || this == ']') {
-        return Tokenizer_fail_route(self);
-    }
-    if (!brackets && this == '[') {
+    if (Tokenizer_is_host_missing(self, brackets)) {
         return Tokenizer_fail_route(self);
     }
     while (1) {
