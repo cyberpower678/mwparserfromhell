@@ -106,6 +106,23 @@ class Tokenizer:
     MAX_DEPTH = 100
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
+    _NODE_START = (
+        tokens.TemplateOpen,
+        tokens.ArgumentOpen,
+        tokens.WikilinkOpen,
+        tokens.ExternalLinkOpen,
+        tokens.HeadingStart,
+        tokens.TagOpenOpen,
+    )
+    _NODE_END = (
+        tokens.TemplateClose,
+        tokens.ArgumentClose,
+        tokens.WikilinkClose,
+        tokens.ExternalLinkClose,
+        tokens.HeadingEnd,
+        tokens.TagCloseSelfclose,
+        tokens.TagCloseClose,
+    )
 
     def __init__(self):
         self._text: list[str] = []
@@ -305,33 +322,61 @@ class Tokenizer:
             self._head += 1
             braces += 1
         has_content = False
+        nested = 0
         self._push()
 
         while braces:
             if braces == 1:
                 return self._emit_text_then_stack("{")
-            if braces == 2:
-                try:
-                    self._parse_template(has_content)
-                except BadRoute:
-                    return self._emit_text_then_stack("{{")
-                break
+            if nested > 10 and self._depth + nested > self.MAX_DEPTH:
+                # With one more around them, those inside of it would be too deep. Do
+                # not try it where there is room either, which could happen often. A
+                # real page has no more than a few, and they do no harm at any depth
+                for context in (
+                    contexts.ARGUMENT_NAME,
+                    contexts.TEMPLATE_NAME | contexts.HAS_TEMPLATE,
+                ):
+                    self._bad_routes.add((self._head, context))
+                return self._emit_text_then_stack("{" * braces)
+            size = len(self._stack)
             try:
-                self._parse_argument()
-                braces -= 3
+                braces -= self._parse_inner_braces(braces, has_content)
             except BadRoute:
-                try:
-                    self._parse_template(has_content)
-                    braces -= 2
-                except BadRoute:
-                    return self._emit_text_then_stack("{" * braces)
+                return self._emit_text_then_stack("{" * braces)
             if braces:
+                # It goes around those before it, and other nodes can follow them there
+                nested = max(nested, self._get_nested_depth(size + 1)) + 1
                 has_content = True
                 self._head += 1
 
         self._emit_all(self._pop())
         if self._context & contexts.FAIL_NEXT:
             self._context ^= contexts.FAIL_NEXT
+
+    def _parse_inner_braces(self, braces, has_content):
+        """Parse the innermost template or argument of several *braces* in a row.
+
+        Return the number of braces that it has.
+        """
+        if braces > 2:
+            try:
+                self._parse_argument()
+                return 3
+            except BadRoute:
+                pass
+        self._parse_template(has_content)
+        return 2
+
+    def _get_nested_depth(self, index):
+        """Return how deep nodes are nested in the current stack from *index* on."""
+        depth = deepest = 0
+        for token in self._stack[index:]:
+            if isinstance(token, self._NODE_START):
+                depth += 1
+                deepest = max(deepest, depth)
+            elif isinstance(token, self._NODE_END):
+                depth -= 1
+        return deepest
 
     def _handle_template_param(self):
         """Handle a template parameter at the head of the string."""

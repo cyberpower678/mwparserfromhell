@@ -27,12 +27,11 @@ SOFTWARE.
 #include "tok_support.h"
 #include "tokens.h"
 
-#define DIGITS     "0123456789"
-#define HEXDIGITS  "0123456789abcdefABCDEF"
-#define ALPHANUM   "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-#define URISCHEME  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-"
+#define DIGITS    "0123456789"
+#define HEXDIGITS "0123456789abcdefABCDEF"
+#define ALPHANUM  "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+#define URISCHEME "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-"
 
-#define MAX_BRACES 255
 #define MAX_ENTITY_SIZE 8
 
 typedef struct {
@@ -175,17 +174,95 @@ Tokenizer_parse_argument(Tokenizer *self)
 }
 
 /*
+    Parse the innermost template or argument of several braces in a row, and return the
+    number of braces that it has. If it is none, there is a bad route.
+*/
+static int
+Tokenizer_parse_inner_braces(Tokenizer *self, Py_ssize_t braces, int has_content)
+{
+    if (braces > 2) {
+        if (Tokenizer_parse_argument(self)) {
+            return -1;
+        }
+        if (!BAD_ROUTE) {
+            return 3;
+        }
+        RESET_ROUTE();
+    }
+    return Tokenizer_parse_template(self, has_content) ? -1 : 2;
+}
+
+/*
+    Pop the current stack, write braces as text, and then write the stack.
+*/
+static int
+Tokenizer_emit_braces_then_stack(Tokenizer *self, Py_ssize_t braces)
+{
+    for (; braces > 1; braces--) {
+        if (Textbuffer_write(self->topstack->next->textbuffer, '{')) {
+            return -1;
+        }
+    }
+    return Tokenizer_emit_text_then_stack(self, "{");
+}
+
+/*
+    Return how deep nodes are nested in the tokens of the current stack, from the given
+    index on.
+*/
+static int
+Tokenizer_get_nested_depth(Tokenizer *self, Py_ssize_t index)
+{
+    PyObject *stack = self->topstack->stack, *type;
+    int depth = 0, deepest = 0;
+
+    for (; index < PyList_GET_SIZE(stack); index++) {
+        type = (PyObject *) Py_TYPE(PyList_GET_ITEM(stack, index));
+        if (type == TemplateOpen || type == ArgumentOpen || type == WikilinkOpen ||
+            type == ExternalLinkOpen || type == HeadingStart || type == TagOpenOpen) {
+            depth++;
+            deepest = Py_MAX(deepest, depth);
+        } else if (type == TemplateClose || type == ArgumentClose ||
+                   type == WikilinkClose || type == ExternalLinkClose ||
+                   type == HeadingEnd || type == TagCloseSelfclose ||
+                   type == TagCloseClose) {
+            depth--;
+        }
+    }
+    return deepest;
+}
+
+/*
+    Remember that no template or argument starts at the head.
+*/
+static int
+Tokenizer_fail_braces(Tokenizer *self)
+{
+    if (Tokenizer_push(self, LC_ARGUMENT_NAME)) {
+        return -1;
+    }
+    Tokenizer_fail_route(self);
+    RESET_ROUTE();
+    if (Tokenizer_push(self, LC_TEMPLATE_NAME | LC_HAS_TEMPLATE)) {
+        return -1;
+    }
+    Tokenizer_fail_route(self);
+    RESET_ROUTE();
+    return 0;
+}
+
+/*
     Parse a template or argument at the head of the wikicode string.
 */
 static int
 Tokenizer_parse_template_or_argument(Tokenizer *self)
 {
-    unsigned int braces = 2, i;
-    int has_content = 0;
+    Py_ssize_t braces = 2, size;
+    int has_content = 0, nested = 0, used;
     PyObject *tokenlist;
 
     self->head += 2;
-    while (Tokenizer_read(self, 0) == '{' && braces < MAX_BRACES) {
+    while (Tokenizer_read(self, 0) == '{') {
         self->head++;
         braces++;
     }
@@ -194,50 +271,30 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
     }
     while (braces) {
         if (braces == 1) {
-            if (Tokenizer_emit_text_then_stack(self, "{")) {
+            return Tokenizer_emit_text_then_stack(self, "{");
+        }
+        if (nested > 10 && self->depth + nested > MAX_DEPTH) {
+            // With one more around them, those inside of it would be too deep. Do not
+            // try it where there is room either, which could happen again and again.
+            // A real page has no more than a few, and they do no harm at any depth
+            if (Tokenizer_fail_braces(self)) {
                 return -1;
             }
-            return 0;
+            return Tokenizer_emit_braces_then_stack(self, braces);
         }
-        if (braces == 2) {
-            if (Tokenizer_parse_template(self, has_content)) {
-                return -1;
-            }
-            if (BAD_ROUTE) {
-                RESET_ROUTE();
-                if (Tokenizer_emit_text_then_stack(self, "{{")) {
-                    return -1;
-                }
-                return 0;
-            }
-            break;
-        }
-        if (Tokenizer_parse_argument(self)) {
+        size = PyList_GET_SIZE(self->topstack->stack);
+        used = Tokenizer_parse_inner_braces(self, braces, has_content);
+        if (used < 0) {
             return -1;
         }
         if (BAD_ROUTE) {
             RESET_ROUTE();
-            if (Tokenizer_parse_template(self, has_content)) {
-                return -1;
-            }
-            if (BAD_ROUTE) {
-                char text[MAX_BRACES + 1];
-                RESET_ROUTE();
-                for (i = 0; i < braces; i++) {
-                    text[i] = '{';
-                }
-                text[braces] = '\0';
-                if (Tokenizer_emit_text_then_stack(self, text)) {
-                    return -1;
-                }
-                return 0;
-            } else {
-                braces -= 2;
-            }
-        } else {
-            braces -= 3;
+            return Tokenizer_emit_braces_then_stack(self, braces);
         }
+        braces -= used;
         if (braces) {
+            // It goes around those before it, and other nodes can follow them there
+            nested = Py_MAX(nested, Tokenizer_get_nested_depth(self, size + 1)) + 1;
             has_content = 1;
             self->head++;
         }

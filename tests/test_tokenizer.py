@@ -141,6 +141,73 @@ def test_roundtrip(test_case: _TestCase):
     assert test_case.input == actual
 
 
+_both_tokenizers = pytest.mark.parametrize(
+    "tokenizer",
+    [tok for tok in [CTokenizer, PyTokenizer] if tok is not None],
+    ids=lambda t: "CTokenizer" if t.USES_C else "PyTokenizer",
+)
+
+
+def _get_depth(tokenizer, text):
+    """Return how deep templates, arguments, and tags are nested in a text."""
+    starts = (tokens.TemplateOpen, tokens.ArgumentOpen, tokens.TagOpenOpen)
+    ends = (
+        tokens.TemplateClose,
+        tokens.ArgumentClose,
+        tokens.TagCloseClose,
+        tokens.TagCloseSelfclose,
+    )
+    depth = deepest = 0
+    for token in tokenizer().tokenize(text):
+        if isinstance(token, starts):
+            depth += 1
+            deepest = max(depth, deepest)
+        elif isinstance(token, ends):
+            depth -= 1
+    return deepest
+
+
+@_both_tokenizers
+@pytest.mark.parametrize("braces", [2, 3])
+@pytest.mark.parametrize("count", [10, 33, 66, 100, 128, 256, 1000, 5000])
+def test_many_nested_braces(tokenizer, braces, count):
+    """braces in a row count for the maximum depth too"""
+    text = "{" * braces * count + "a" + "}" * braces * count
+    assert min(braces * count // 3, 95) <= _get_depth(tokenizer, text) <= 100
+    assert text == str(Builder().build(tokenizer().tokenize(text)))
+
+
+@_both_tokenizers
+@pytest.mark.parametrize(
+    "start, end",
+    [
+        ("{{{" * 90 + "<b>" * 80, "</b>" * 80 + "}}}" * 90),
+        ("<b>" * 80 + "{{" * 90, "}}b" * 90 + "</b>" * 80),
+        ("<li>" * 80 + "{{" * 90, "}}b" * 90 + "</li>" * 80),
+    ],
+    ids=["tags inside of braces", "braces inside of tags", "braces inside of a list"],
+)
+def test_many_nested_braces_and_tags(tokenizer, start, end):
+    """tags and braces together are not nested any deeper either"""
+    assert 95 <= _get_depth(tokenizer, start + "a" + end) <= 100
+
+
+@_both_tokenizers
+def test_many_open_braces(monkeypatch, tokenizer):
+    """braces that would be nested too deeply are not tried again and again"""
+    count = 0
+
+    def init(self, **kwargs):
+        nonlocal count
+        count += 1
+        self.update(kwargs)
+
+    # Whatever is read again makes the same tokens again
+    monkeypatch.setattr(tokens.Token, "__init__", init)
+    tokenizer().tokenize(("}}" * 20 + "{{" * 30) * 150)
+    assert count < 1400 * 150
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_c_tokenizer_uses_c():
     """make sure the C tokenizer identifies as using a C extension"""
