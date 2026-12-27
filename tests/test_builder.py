@@ -428,6 +428,10 @@ def test_heading(builder, test, valid):
             ],
             wrap([Comment("spameggs")]),
         ),
+        (
+            [tokens.CommentStart(), tokens.CommentEnd(implicit=True)],
+            wrap([Comment("", closed=False)]),
+        ),
     ],
 )
 def test_comment(builder, test, valid):

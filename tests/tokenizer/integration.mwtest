@@ -239,7 +239,7 @@ output: [Text(text="{{foobar\n"), CommentStart(), Text(text=" comment "), Commen
 name:   newline_and_comment_in_template_name_6
 label:  a template name containing a newline followed by a comment
 input:  "{{foobar\n<!--|key=value}}"
-output: [Text(text="{{foobar\n<!--|key=value}}")]
+output: [Text(text="{{foobar\n"), CommentStart(), Text(text="|key=value}}"), CommentEnd(implicit=True)]
 
 ---
 
@@ -288,14 +288,14 @@ output: [WikilinkOpen(), Text(text="foo"), CommentStart(), Text(text="bar"), Com
 name:   incomplete_comment_in_link_title
 label:  incomplete comments are invalid in link titles
 input:  "[[foo<!--bar--baz]]"
-output: [Text(text="[[foo<!--bar--baz]]")]
+output: [Text(text="[[foo"), CommentStart(), Text(text="bar--baz]]"), CommentEnd(implicit=True)]
 
 ---
 
 name:   incomplete_comment_in_link_title_2
 label:  incomplete comments are invalid in link titles
 input:  "[[foo<!--barbaz]]"
-output: [Text(text="[[foo<!--barbaz]]")]
+output: [Text(text="[[foo"), CommentStart(), Text(text="barbaz]]"), CommentEnd(implicit=True)]
 
 ---
 
@@ -309,7 +309,7 @@ output: [Text(text="[[foo<!barbaz]]")]
 name:   incomplete_comment_in_link_title_4
 label:  incomplete comments are invalid in link titles
 input:  "[[foo<!--]]"
-output: [Text(text="[[foo<!--]]")]
+output: [Text(text="[[foo"), CommentStart(), Text(text="]]"), CommentEnd(implicit=True)]
 
 ---
 
@@ -323,7 +323,7 @@ output: [Text(text="[[foo<!-")]
 name:   incomplete_comment_in_link_title_6
 label:  incomplete comments are invalid in link titles
 input:  "[[foo<!--bar"
-output: [Text(text="[[foo<!--bar")]
+output: [Text(text="[[foo"), CommentStart(), Text(text="bar"), CommentEnd(implicit=True)]
 
 ---
 

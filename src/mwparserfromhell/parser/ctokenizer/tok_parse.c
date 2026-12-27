@@ -1218,14 +1218,15 @@ Tokenizer_parse_entity(Tokenizer *self)
 }
 
 /*
-    Parse an HTML comment at the head of the wikicode string.
+    Parse an HTML comment at the head of the wikicode string. If it is never closed, it
+    goes on to the end of the text.
 */
 static int
 Tokenizer_parse_comment(Tokenizer *self)
 {
-    Py_ssize_t reset = self->head + 3;
-    PyObject *comment;
+    PyObject *comment, *kwargs;
     Py_UCS4 this;
+    int closed;
 
     self->head += 4;
     if (Tokenizer_push(self, 0)) {
@@ -1233,19 +1234,25 @@ Tokenizer_parse_comment(Tokenizer *self)
     }
     while (1) {
         this = Tokenizer_read(self, 0);
-        if (!this) {
-            comment = Tokenizer_pop(self);
-            Py_XDECREF(comment);
-            self->head = reset;
-            return Tokenizer_emit_text(self, "<!--");
-        }
-        if (this == '-' && Tokenizer_read(self, 1) == this &&
-            Tokenizer_read(self, 2) == '>') {
+        closed = this == '-' && Tokenizer_read(self, 1) == this &&
+                 Tokenizer_read(self, 2) == '>';
+        if (closed || !this) {
             if (Tokenizer_emit_first(self, CommentStart)) {
                 return -1;
             }
-            if (Tokenizer_emit(self, CommentEnd)) {
-                return -1;
+            if (closed) {
+                if (Tokenizer_emit(self, CommentEnd)) {
+                    return -1;
+                }
+            } else {
+                kwargs = PyDict_New();
+                if (!kwargs) {
+                    return -1;
+                }
+                PyDict_SetItemString(kwargs, "implicit", Py_True);
+                if (Tokenizer_emit_kwargs(self, CommentEnd, kwargs)) {
+                    return -1;
+                }
             }
             comment = Tokenizer_pop(self);
             if (!comment) {
@@ -1255,7 +1262,7 @@ Tokenizer_parse_comment(Tokenizer *self)
                 return -1;
             }
             Py_DECREF(comment);
-            self->head += 2;
+            self->head += closed ? 2 : -1;
             if (self->topstack->context & LC_FAIL_NEXT) {
                 /* _verify_safe() sets this flag while parsing a template or
                    link when it encounters what might be a comment -- we must

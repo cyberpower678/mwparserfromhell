@@ -72,6 +72,7 @@ def _assert_argument_node_equal(expected, actual):
 def _assert_comment_node_equal(expected, actual):
     """Assert that two Comment nodes have the same data."""
     assert expected.contents == actual.contents
+    assert expected.closed is actual.closed
 
 
 def _assert_external_link_node_equal(expected, actual):
