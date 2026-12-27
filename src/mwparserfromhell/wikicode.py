@@ -186,6 +186,19 @@ class Wikicode(StringMixIn):
                     todo += list(node.__children__())
         return False
 
+    def _find_context(self, obj: Node) -> Wikicode | None:
+        """Return the :class:`.Wikicode` with *obj* in its list of nodes, if any."""
+        for node in self.nodes:
+            if node is obj:
+                return self
+            if type(node) is Text:  # Most nodes are, and they have no children.
+                continue
+            for code in node.__children__():
+                context = code._find_context(obj)
+                if context is not None:
+                    return context
+        return None
+
     def _do_strong_search(
         self, obj: Node | Wikicode, recursive: bool = True
     ) -> tuple[Wikicode, slice]:
@@ -212,13 +225,10 @@ class Wikicode(StringMixIn):
 
             if not recursive:
                 return self, mkslice(self.index(obj))
-            for node in self.nodes:
-                for context, child in self._get_children(node, contexts=True):
-                    if obj is child:
-                        if not context:
-                            context = self
-                        return context, mkslice(context.index(child))
-            raise ValueError(obj)
+            context = self._find_context(obj)
+            if context is None:
+                raise ValueError(obj)
+            return context, mkslice(context.index(obj))
 
         else:
             raise TypeError(obj)

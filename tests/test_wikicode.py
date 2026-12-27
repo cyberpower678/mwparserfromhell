@@ -112,6 +112,17 @@ def test_contains():
     assert code.contains(tmpl2.params[0].value) is True
 
 
+@pytest.mark.parametrize("name", ["insert_before", "insert_after", "replace"])
+def test_find_emptied_node(name: str):
+    """a node without text inside of a value without text can be found"""
+    code = parse("<b>a</b>")
+    node = code.filter_text(matches="a")[0]
+    node.value = ""
+    assert code.contains(node)
+    getattr(code, name)(node, "x")
+    assert "<b>x</b>" == str(code)
+
+
 def test_index():
     """test Wikicode.index()"""
     code = parse("Have a {{template}} and a [[page|link]]")
@@ -148,6 +159,21 @@ def test_get_ancestors_parent():
         code.get_ancestors(fake)
     with pytest.raises(ValueError):
         code.get_parent(fake)
+
+
+def test_get_children_with_contexts():
+    """other programs use this internal method to find the parent of each node"""
+    code = parse("{{a|b[[c]]}}")
+    found = Wikicode._get_children(code.get(0), contexts=True, parent=code)
+    assert [
+        (code, code.get(0)),
+        ("a", "a"),
+        ("b[[c]]", "b"),
+        ("b[[c]]", "[[c]]"),
+        ("c", "c"),
+    ] == list(found)
+    found = Wikicode._get_children(code.get(0), True, Template, code)
+    assert [(code, code.get(0))] == list(found)
 
 
 def test_insert():
