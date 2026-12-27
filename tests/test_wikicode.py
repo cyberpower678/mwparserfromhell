@@ -342,6 +342,40 @@ def test_replace():
     _test_search(meth, expected)
 
 
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (None, ""),
+        ("x{{y}}", "x{{y}}"),
+        (b"x", "x"),
+        (1, "1"),
+        (Text("x"), "x"),
+        (parse("x{{y}}"), "x{{y}}"),
+        (["x", Text("y"), None, "{{z}}"], "xy{{z}}"),
+    ],
+)
+def test_value_types(value, text):
+    """a value should give the same text in place of a node and of a part of one"""
+    for obj in ("{{foo}}", "{{foo"):
+        for name, expected in (
+            ("insert_before", text + obj),
+            ("insert_after", obj + text),
+            ("replace", text),
+        ):
+            code = parse("a {{foo}} b")
+            getattr(code, name)(obj, value)
+            assert "a {{foo}} b".replace(obj, expected) == code
+
+
+@pytest.mark.parametrize("name", ["insert_before", "insert_after", "replace"])
+def test_refused_value(name):
+    """a value that can't be parsed should not get into a part of a node"""
+    code = parse("a {{foo}} b")
+    with pytest.raises(ValueError):
+        getattr(code, name)("{{foo", object())
+    assert "a {{foo}} b" == code
+
+
 def test_append():
     """test Wikicode.append()"""
     code = parse("Have a {{template}}")
