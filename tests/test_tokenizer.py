@@ -149,6 +149,58 @@ def test_c_tokenizer_uses_c():
     assert CTokenizer().USES_C is True
 
 
+_both_tokenizers = pytest.mark.parametrize(
+    "tokenizer",
+    [tok for tok in [CTokenizer, PyTokenizer] if tok is not None],
+    ids=lambda t: "CTokenizer" if t.USES_C else "PyTokenizer",
+)
+
+
+@_both_tokenizers
+def test_many_tags_without_end(tokenizer):
+    """any number of tags may have no end tag, but an end tag looks back only so far"""
+    result = tokenizer().tokenize("<li>{{a}}" * 1000 + "</td>")
+    assert result.count(tokens.TagCloseSelfclose(padding="", implicit=True)) == 1000
+    assert result.count(tokens.TemplateOpen()) == 1000
+    for count, closed in (99, True), (100, False):
+        result = tokenizer().tokenize("<td>" + "<li>" * count + "</td>")
+        assert (tokens.TagCloseClose() in result) is closed
+
+
+@_both_tokenizers
+def test_many_nested_tags(tokenizer):
+    """tags whose end tag is optional must not be nested deeper than others"""
+    pairs = ("<li>", "</li>"), ("<td><li>", "</li></td>"), ("<b><li>", "</li></b>")
+    for start, end in pairs:
+        depth = deepest = 0
+        for token in tokenizer().tokenize(start * 200 + end * 200):
+            if isinstance(token, tokens.TagOpenOpen):
+                depth += 1
+                deepest = max(depth, deepest)
+            elif isinstance(token, (tokens.TagCloseClose, tokens.TagCloseSelfclose)):
+                depth -= 1
+        assert deepest == 99
+
+
+@_both_tokenizers
+def test_tags_after_open_tags(tokenizer):
+    """tags whose end tag is optional are the same after many open tags, where they
+    are read many times, first at the maximum depth"""
+    text = "<table><tr><td class=a>{{b|c=d}}</td></tr></table><ul><li>{{e|f}}</li></ul>"
+    expected = tokenizer().tokenize(text)
+    for count in (90, 94, 95, 96, 97):
+        assert tokenizer().tokenize("<small>" * count + text)[1:] == expected
+
+
+@_both_tokenizers
+def test_many_equals_signs_in_tag(tokenizer):
+    """the equals signs of one heading are not nested in each other"""
+    text = "{{a|b=<li><td>\n" + "= " * 200 + "\n</td>}}"
+    result = tokenizer().tokenize(text)
+    assert result[-2:] == [tokens.TagCloseClose(), tokens.TemplateClose()]
+    assert result.count(tokens.HeadingEnd()) == 1
+
+
 def test_describe_context():
     assert "" == contexts.describe(0)
     ctx = contexts.describe(contexts.TEMPLATE_PARAM_KEY | contexts.HAS_TEXT)

@@ -489,6 +489,20 @@ output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Tex
 
 ---
 
+name:   dt_dd_colon_inside_tag
+label:  a colon inside a tag does not end the term, unlike the one after the tag
+input:  "<b>\n;<li>foo:bar]:baz</li>:buzz<li></b>"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="foo:bar]:baz"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="buzz"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   dt_dd_colon_inside_open_tag
+label:  a colon after a tag that is never closed does not end the term, but the line does
+input:  "<b>\n;<li>foo:bar\n;baz:buzz</b>"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo:bar\n"), TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Text(text="baz"), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="buzz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
 name:   ul_ol_dt_dd_mix
 label:  an assortment of uls, ols, dds, and dts
 input:  ";:#*foo\n:#*;foo\n#*;:foo\n*;:#foo"

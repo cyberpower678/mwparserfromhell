@@ -600,6 +600,76 @@ output: [Text(text="foo</li>bar"), TemplateOpen(), Text(text="baz"), TemplateClo
 
 ---
 
+name:   single_open_open_close
+label:  a tag that supports being single; only the second of two is closed
+input:  "<ul><li>foo<li>bar</li>baz</ul>"
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+
+---
+
+name:   single_nested
+label:  a tag that supports being single; one inside of the other, with caps and spaces in the close tag
+input:  "<ul><li class=foo>bar<li>baz</li></LI \n>buzz<li></ul>"
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="class"), TagAttrEquals(), Text(text="foo"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagOpenClose(), Text(text="LI \n"), TagCloseClose(), Text(text="buzz"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+
+---
+
+name:   single_open_inside_single
+label:  a tag that supports being single; inside of one with a close tag, it cannot be closed after that
+input:  "<li>foo<td>bar</li>baz</td>"
+output: [TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="td"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="baz</td>")]
+
+---
+
+name:   single_open_quotes
+label:  a tag that supports being single; quote marks without an end in one do not reach the next one
+input:  "<ul>\n<li>''foo</li>\n<li>''bar''</li>\n</ul>"
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="''foo"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+
+---
+
+name:   single_open_inside_tag
+label:  a tag that supports being single; two open tags inside of another tag
+input:  "<ul><li>foo<li>bar</ul>"
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+
+---
+
+name:   single_close_outside_tag
+label:  a tag that supports being single; the close tag comes after the end of the tag around it
+input:  "<b><li>foo</b>bar</li>"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="bar</li>")]
+
+---
+
+name:   single_incomplete_close
+label:  a tag that supports being single; the close tag has no end
+input:  "<li>foo</li bar"
+output: [TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo</li bar")]
+
+---
+
+name:   single_inside_attribute
+label:  a tag that supports being single; inside the quoted attributes of another, with and without a close tag
+input:  "<b foo="<li>bar" baz="<li>qux</li>">buzz</b>"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), TagAttrQuote(char="\""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="baz"), TagAttrEquals(), TagAttrQuote(char="\""), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="qux"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagCloseOpen(padding=""), Text(text="buzz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   single_inside_incomplete_open
+label:  a tag that supports being single; inside of an open tag, which has no end then
+input:  "{{foo|<ul\n<li>bar\n</ul>}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="<ul\n"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar\n</ul>"), TemplateClose()]
+
+---
+
+name:   single_inside_incomplete_attribute
+label:  a tag that supports being single; inside of an attribute without quotes, which has no end then
+input:  "<b foo=<LI>bar baz</LI>>buzz</b>"
+output: [Text(text="<b foo="), TagOpenOpen(), Text(text="LI"), TagCloseOpen(padding=""), Text(text="bar baz"), TagOpenClose(), Text(text="LI"), TagCloseClose(), Text(text=">buzz</b>")]
+
+---
+
 name:   single_only_open_close
 label:  a tag that can only be single; both an open and a close tag
 input:  "foo<br>bar{{baz}}</br>"

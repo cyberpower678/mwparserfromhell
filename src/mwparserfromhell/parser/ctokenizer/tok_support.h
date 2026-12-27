@@ -28,6 +28,8 @@ SOFTWARE.
 
 int Tokenizer_push(Tokenizer *, uint64_t);
 int Tokenizer_push_textbuffer(Tokenizer *);
+int Tokenizer_add_single_tag(Tokenizer *, int);
+void Stack_drop_single_tags(Stack *, SingleTag *);
 void Tokenizer_delete_top_of_stack(Tokenizer *);
 PyObject *Tokenizer_pop(Tokenizer *);
 PyObject *Tokenizer_pop_keeping_context(Tokenizer *);

@@ -127,29 +127,30 @@ unicode_to_lcase_ascii(PyObject *input, const char **string)
 }
 
 /*
-    Return whether a PyUnicodeObject is in a list of lowercase ASCII strings.
+    Return the place of a PyUnicodeObject in a list of lowercase ASCII strings, which is
+    1 for the first one, or 0 if it is not in it.
 */
 static int
 unicode_in_string_list(PyObject *input, const char **list)
 {
     const char *string;
     PyObject *temp = unicode_to_lcase_ascii(input, &string);
-    int retval = 0;
+    int place;
 
     if (!temp) {
         return 0;
     }
 
-    while (*list) {
-        if (!strcmp(*(list++), string)) {
-            retval = 1;
+    for (place = 1; *list; list++, place++) {
+        if (!strcmp(*list, string)) {
             goto end;
         }
     }
+    place = 0;
 
 end:
     Py_DECREF(temp);
-    return retval;
+    return place;
 }
 
 /*
