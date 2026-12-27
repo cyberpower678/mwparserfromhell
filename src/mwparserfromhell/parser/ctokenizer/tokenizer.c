@@ -159,6 +159,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->head = self->global = self->depth = 0;
     self->skip_style_tags = skip_style_tags;
     self->bad_routes = NULL;
+    memset(self->end_tags, 0, sizeof(self->end_tags));
 
     tokens = Tokenizer_parse(self, context, 1);
 

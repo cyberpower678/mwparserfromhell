@@ -20,7 +20,8 @@ the source code only. This has several implications:
   ``{{echo|''Hello}}, world!''``, the parser gets confused because this cannot
   be represented by an ordinary syntax tree. Instead, the parser will treat the
   first syntax construct as plain text. In this case, only the italic tag would
-  be properly parsed.
+  be properly parsed. Tags like ``<ref>`` are an exception: they always end at
+  the first ``</ref>``, because MediaWiki cuts them out before anything else.
 
   **Workaround:** Since this commonly occurs with text formatting and text
   formatting is often not of interest to users, you may pass

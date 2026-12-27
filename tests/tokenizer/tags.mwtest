@@ -141,7 +141,7 @@ output: [TagOpenOpen(), Text(text="ref"), TagAttrStart(pad_first=" ", pad_before
 name:   nested_troll_tag
 label:  a bogus tag that appears to be nested within the attributes of another
 input:  "<ref name=</ ><//>>citation</ref>"
-output: [Text(text="<ref name=</ ><//>>citation</ref>")]
+output: [TagOpenOpen(), Text(text="ref"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="name"), TagAttrEquals(), Text(text="</"), TagCloseOpen(padding=" "), Text(text="<//>>citation"), TagOpenClose(), Text(text="ref"), TagCloseClose()]
 
 ---
 
@@ -569,6 +569,55 @@ name:   unparsable_entity_incomplete_2
 label:  an incomplete HTML entity inside unparsable text
 input:  "<nowiki>&"
 output: [Text(text="<nowiki>&")]
+
+---
+
+name:   separate_open_template
+label:  a tag whose contents are a text of their own; a template without an end in there
+input:  "<ref>foo {{bar|baz</ref> buzz}}"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="foo {{bar|baz"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text=" buzz}}")]
+
+---
+
+name:   separate_close_tag
+label:  a tag whose contents are a text of their own; the close tag of another tag in there
+input:  "<b>foo<ref>bar</b></ref>baz</b>"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="bar</b>"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   separate_nested
+label:  a tag whose contents are a text of their own; it ends at the first close tag, even inside of itself
+input:  "<ref>foo<ref>bar</ref>baz</ref>"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="foo<ref>bar"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="baz</ref>")]
+
+---
+
+name:   separate_nested_unparsable
+label:  a tag whose contents are a text of their own; it ends at the first close tag, even inside of nowiki tags
+input:  "<ref>foo<nowiki></ref></nowiki>"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="foo<nowiki>"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="</nowiki>")]
+
+---
+
+name:   separate_misleading_close
+label:  a tag whose contents are a text of their own; things like a close tag in there, then one with caps and spaces
+input:  "<ref>a</ref</refs></references></ ref></réf></Ref \n>b"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="a</ref</refs></references></ ref></réf>"), TagOpenClose(), Text(text="Ref \n"), TagCloseClose(), Text(text="b")]
+
+---
+
+name:   separate_all
+label:  all tags whose contents are a text of their own, one with another inside
+input:  "<references><ref>''a</ref></references><poem>[[b</poem>]]<indicator name=c>[http://d</indicator> e]"
+output: [TagOpenOpen(), Text(text="references"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="''a"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="references"), TagCloseClose(), TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="[[b"), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="]]"), TagOpenOpen(), Text(text="indicator"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="name"), TagAttrEquals(), Text(text="c"), TagCloseOpen(padding=""), Text(text="["), ExternalLinkOpen(brackets=False), Text(text="http://d"), ExternalLinkClose(), TagOpenClose(), Text(text="indicator"), TagCloseClose(), Text(text=" e]")]
+
+---
+
+name:   separate_crossing
+label:  tags whose contents are a text of their own; the outer one ends first
+input:  "<poem><ref>''foo</poem>bar</ref>''"
+output: [TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="<ref>''foo"), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="bar</ref>''")]
 
 ---
 
