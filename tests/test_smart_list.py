@@ -337,6 +337,28 @@ def test_child_get_set_del():
     _dispatch_test_for_children(_test_get_set_del_item)
 
 
+def test_child_without_copy():
+    """the items of a child should be found without a copy of the whole parent"""
+
+    class Parent(SmartList):
+        def __iter__(self):
+            raise AssertionError("all items were read")
+
+    child = Parent([0, 1, 2, 3])[1:3]
+    assert [1, 2] == child
+    assert [1, 2, 1, 2] == [child[i] for i in (0, 1, -2, -1)]
+
+
+def test_child_item_errors():
+    """a wrong index of a child should raise the errors of an ordinary list"""
+    child = SmartList([0, 1, 2, 3])[1:3]
+    for index in (2, -3):
+        with pytest.raises(IndexError, match="^list index out of range$"):
+            child[index]
+    with pytest.raises(TypeError, match="^list indices must be integers or slices"):
+        child["a"]
+
+
 def test_child_add():
     """make sure ListProxy's add/radd/iadd work"""
     _dispatch_test_for_children(_test_add_radd_iadd)
