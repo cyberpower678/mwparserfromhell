@@ -558,9 +558,9 @@ class Wikicode(StringMixIn):
 
         *other* can be any string-like object, including :class:`.Wikicode`, or
         an iterable of these. This operation is symmetric; both sides are
-        adjusted. Specifically, whitespace and markup is stripped and the first
-        letter's case is normalized. Typical usage is
-        ``if template.name.matches("stub"): ...``.
+        adjusted. Specifically, whitespace and markup is stripped, including
+        comments and templates, and the first letter's case is normalized.
+        Typical usage is ``if template.name.matches("stub"): ...``.
         """
 
         def normalize(s: str) -> str:
@@ -569,10 +569,12 @@ class Wikicode(StringMixIn):
         this = normalize(self.strip_code().strip())
 
         if isinstance(other, (str, bytes, Wikicode, Node)):
-            that = parse_anything(other).strip_code().strip()
-            return this == normalize(that)
+            other = [other]
 
         for obj in other:
+            # Parsed alone, a name that starts with "#" or ":" would be a list item.
+            if isinstance(obj, str) and this == normalize(obj.strip()):
+                return True
             that = parse_anything(obj).strip_code().strip()
             if this == normalize(that):
                 return True
