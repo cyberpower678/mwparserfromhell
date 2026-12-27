@@ -214,6 +214,20 @@ output: [ExternalLinkOpen(brackets=False), Text(text="http://exa"), ArgumentOpen
 
 ---
 
+name:   punctuation_after_markup_in_url
+label:  excluded punctuation right after an HTML entity, a template, and a comment inside free links
+input:  "http://a&amp;. http://b{{c}}, http://d<!--e-->!"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://a"), HTMLEntityStart(), Text(text="amp"), HTMLEntityEnd(), ExternalLinkClose(), Text(text=". "), ExternalLinkOpen(brackets=False), Text(text="http://b"), TemplateOpen(), Text(text="c"), TemplateClose(), ExternalLinkClose(), Text(text=", "), ExternalLinkOpen(brackets=False), Text(text="http://d"), CommentStart(), Text(text="e"), CommentEnd(), ExternalLinkClose(), Text(text="!")]
+
+---
+
+name:   space_after_markup_in_url
+label:  a space right after an HTML entity, a template, and a comment inside bracketed links
+input:  "[http://a&amp; b][http://{{c}} d][//<!----> ]"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://a"), HTMLEntityStart(), Text(text="amp"), HTMLEntityEnd(), ExternalLinkSeparator(), Text(text="b"), ExternalLinkClose(), ExternalLinkOpen(brackets=True), Text(text="http://"), TemplateOpen(), Text(text="c"), TemplateClose(), ExternalLinkSeparator(), Text(text="d"), ExternalLinkClose(), ExternalLinkOpen(brackets=True), Text(text="//"), CommentStart(), CommentEnd(), ExternalLinkSeparator(), ExternalLinkClose()]
+
+---
+
 name:   wikilink_in_url
 label:  a wikilink that destroys a free link
 input:  "http://exa[[wikilink]]mple.com/"
