@@ -391,8 +391,10 @@ Tokenizer_parse_wikilink(Tokenizer *self)
     if (BAD_ROUTE) {
         RESET_ROUTE();
         self->head = reset + 1;
-        // Otherwise, actually parse it as a wikilink:
-        wikilink = Tokenizer_parse(self, LC_WIKILINK_TITLE, 1);
+        // Otherwise, actually parse it as a wikilink. In an attribute of a tag, there
+        // are other rules for its title:
+        wikilink = Tokenizer_parse(
+            self, LC_WIKILINK_TITLE | (self->topstack->context & LC_TAG_ATTR), 1);
         if (BAD_ROUTE) {
             RESET_ROUTE();
             self->head = reset;
@@ -2754,18 +2756,29 @@ Tokenizer_handle_end(Tokenizer *self, uint64_t context)
 static int
 Tokenizer_verify_safe(Tokenizer *self, uint64_t context, Py_UCS4 data)
 {
+    Py_UCS4 next;
+
     if (context & LC_FAIL_NEXT) {
         return -1;
     }
     if (context & LC_WIKILINK_TITLE) {
-        if (data == ']' || data == '{') {
+        if (data == ']' || data == '{' ||
+            (data == '<' && Tokenizer_read(self, 1) == '!')) {
             self->topstack->context |= LC_FAIL_NEXT;
-        } else if (data == '\n' || data == '[' || data == '}' || data == '>') {
+        } else if (data == '\n' || data == '[' || data == '}') {
+            return -1;
+        } else if (data == '#') {
+            // The name of the page ends here, so < and > can be text after this. But in
+            // an attribute of a tag, the next > ends the tag
+            if (!(context & LC_TAG_ATTR)) {
+                self->topstack->context |= LC_HAS_TEXT;
+            }
+        } else if ((data == '<' || data == '>') && !(context & LC_HAS_TEXT)) {
             return -1;
         } else if (data == '<') {
-            if (Tokenizer_read(self, 1) == '!') {
-                self->topstack->context |= LC_FAIL_NEXT;
-            } else {
+            // Do not take a tag for text. Its name starts with a letter
+            next = Tokenizer_read(self, 1);
+            if (next == '/' || (next < 128 && Py_ISALPHA(next))) {
                 return -1;
             }
         }
