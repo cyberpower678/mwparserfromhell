@@ -106,6 +106,7 @@ class Tokenizer:
     MAX_DEPTH = 100
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
+    spaces = re.compile(r"[ \t\r\f\v]+")
 
     def __init__(self):
         self._text: list[str] = []
@@ -637,6 +638,20 @@ class Tokenizer:
         finally:
             self._global ^= contexts.GL_HEADING
 
+    def _can_follow_heading(self, delta):
+        """Return whether a heading can have what is at *delta* on the same line."""
+        this = self._read(delta)
+        # A comment, a template, a tag, or a word like __NOTOC__ may leave nothing that
+        # is visible, and the heading may be at the end of a tag or link:
+        if this in ("{", "<", "]") or (
+            isinstance(this, str) and re.match(r"\s*__", this, re.ASCII)
+        ):
+            return True
+        # As text, the heading would look like the name of a parameter. This can happen
+        # in an argument too: without an end, it is read again as a template
+        name = contexts.TEMPLATE_PARAM_KEY | contexts.ARGUMENT
+        return any(stack[1] & name for stack in self._stacks)
+
     def _handle_heading_end(self):
         """Handle the end of a section heading at the head of the string."""
         reset = self._head
@@ -647,15 +662,22 @@ class Tokenizer:
             self._head += 1
         current = int(math.log2(self._context / contexts.HEADING_LEVEL_1)) + 1
         level = min(current, min(best, 6))
+        rest = 0
+        while isinstance(this := self._read(rest), str) and self.spaces.fullmatch(this):
+            rest += 1
+        check = self._read(rest) not in (END, "\n") and self._can_recurse()
 
         try:  # Try to check for a heading closure after this one
-            if not self._can_recurse():
+            if not check:
                 raise BadRoute(self._context)
             after, after_level = self._parse(self._context)
         except BadRoute:
+            self._head = reset + best
+            if check and not self._can_follow_heading(rest):
+                self._fail_route()
             if level < best:
                 self._emit_text("=" * (best - level))
-            self._head = reset + best - 1
+            self._head -= 1
             return self._pop(), level
         else:  # Found another closure
             self._emit_text("=" * best)

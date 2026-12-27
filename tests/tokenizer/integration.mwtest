@@ -26,6 +26,41 @@ output: [HeadingStart(level=2), Text(text=" Head"), TemplateOpen(), Text(text="i
 
 ---
 
+name:   heading_at_end_of_markup
+label:  headings right before the end of a template, a wikilink, and a HTML tag
+input:  "{{foo|\n== Foo ==}}[[File:foo|\n== Bar ==]]<div>\n== Baz ==</div>"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), TemplateClose(), WikilinkOpen(), Text(text="File:foo"), WikilinkSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), WikilinkClose(), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="\n"), HeadingStart(level=2), Text(text=" Baz "), HeadingEnd(), TagOpenClose(), Text(text="div"), TagCloseClose()]
+
+---
+
+name:   heading_and_text_in_template
+label:  text after a heading in a template, where the equals signs would end a parameter's name without the heading, and after an invalid one outside of it
+input:  "{{foo|\n== Bar == baz\n}}\n== Bar == baz"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), Text(text=" baz\n"), TemplateClose(), Text(text="\n== Bar == baz")]
+
+---
+
+name:   heading_and_text_in_incomplete_argument
+label:  text after a heading in an argument without an end, which is read again as a template
+input:  "{{{foo|\n== Bar == baz}}"
+output: [Text(text="{"), TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), Text(text=" baz"), TemplateClose()]
+
+---
+
+name:   heading_and_text_in_link
+label:  text after an invalid heading in a wikilink
+input:  "[[File:foo|\n== Bar == baz]]"
+output: [WikilinkOpen(), Text(text="File:foo"), WikilinkSeparator(), Text(text="\n== Bar == baz"), WikilinkClose()]
+
+---
+
+name:   heading_and_text_in_table
+label:  text after an invalid heading in a table
+input:  "{|\n|\n== Foo == bar\n|}"
+output: [TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text="\n== Foo == bar\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
 name:   html_entity_with_template
 label:  a HTML entity with a template embedded inside
 input:  "&n{{bs}}p;"
@@ -107,6 +142,13 @@ name:   link_inside_heading
 label:  an external link nested inside a heading
 input:  "==http://example.com=="
 output: [HeadingStart(level=2), ExternalLinkOpen(brackets=False), Text(text="http://example.com"), ExternalLinkClose(), HeadingEnd()]
+
+---
+
+name:   link_like_heading
+label:  an external link in a line that looks like a heading because of the link
+input:  "== Foo http://example.com/?a=b bar"
+output: [Text(text="== Foo "), ExternalLinkOpen(brackets=False), Text(text="http://example.com/?a=b"), ExternalLinkClose(), Text(text=" bar")]
 
 ---
 

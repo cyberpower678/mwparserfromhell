@@ -953,13 +953,39 @@ Tokenizer_parse_heading(Tokenizer *self)
 }
 
 /*
+    Return whether a heading can have what is this far after the head on the same line.
+*/
+static int
+Tokenizer_can_follow_heading(Tokenizer *self, Py_ssize_t delta)
+{
+    Py_UCS4 this = Tokenizer_read(self, delta);
+    Stack *stack;
+
+    // A comment, a template, a tag, or a word like __NOTOC__ may leave nothing that is
+    // visible, and the heading may be at the end of a tag or link:
+    if (this == '{' || this == '<' || this == ']' ||
+        (this == '_' && Tokenizer_read(self, delta + 1) == '_')) {
+        return 1;
+    }
+    // As text, the heading would look like the name of a parameter. This can happen in
+    // an argument too: without an end, it is read again as a template
+    for (stack = self->topstack; stack; stack = stack->next) {
+        if (stack->context & (LC_TEMPLATE_PARAM_KEY | LC_ARGUMENT)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/*
     Handle the end of a section heading at the head of the string.
 */
 static HeadingData *
 Tokenizer_handle_heading_end(Tokenizer *self)
 {
-    Py_ssize_t reset = self->head;
-    int best, i, current, level, diff;
+    Py_ssize_t reset = self->head, rest = 0;
+    int best, i, current, level, diff, check;
+    Py_UCS4 next;
     HeadingData *after = NULL, *heading;
     PyObject *stack;
 
@@ -971,14 +997,24 @@ Tokenizer_handle_heading_end(Tokenizer *self)
     }
     current = heading_level_from_context(self->topstack->context);
     level = current > best ? (best > 6 ? 6 : best) : (current > 6 ? 6 : current);
+    while ((next = Tokenizer_read(self, rest)) != '\n' && next < 128 &&
+           Py_ISSPACE(next)) {
+        rest++;
+    }
+    check = self->head + rest < self->text.length && next != '\n' &&
+            Tokenizer_CAN_RECURSE(self);
     // Try to check for a heading closure after this one:
-    if (Tokenizer_CAN_RECURSE(self)) {
+    if (check) {
         after = (HeadingData *) Tokenizer_parse(self, self->topstack->context, 1);
     } else {
         FAIL_ROUTE(self->topstack->context);
     }
     if (BAD_ROUTE) {
         RESET_ROUTE();
+        self->head = reset + best;
+        if (check && !Tokenizer_can_follow_heading(self, rest)) {
+            return Tokenizer_fail_route(self);
+        }
         if (level < best) {
             diff = best - level;
             for (i = 0; i < diff; i++) {
@@ -987,7 +1023,7 @@ Tokenizer_handle_heading_end(Tokenizer *self)
                 }
             }
         }
-        self->head = reset + best - 1;
+        self->head--;
     } else {
         if (!after) {
             return NULL;
