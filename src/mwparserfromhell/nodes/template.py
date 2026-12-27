@@ -306,10 +306,15 @@ class Template(Node):
         an existing value. It is disabled for parameters with hidden keys,
         since MediaWiki doesn't strip whitespace in this case.
         """
-        name, value = parse_anything(name), parse_anything(value)
+        # The given object stays as it is, because it can be in use elsewhere
+        name, value = parse_anything(name), parse_anything([value])
         self._surface_escape(value, "|")
 
         if self.has(name):
+            for param in self.params:
+                if param.name.strip() == name.strip():
+                    # The old value stays as it is, because it can be used elsewhere too
+                    param.value = [param.value]
             self.remove(name, keep_field=True)
             existing = self.get(name)
             if showkey is not None:
