@@ -75,6 +75,13 @@ output: [Text(text="{{{foo{{[a}}}}}")]
 
 ---
 
+name:   invalid_braces_after_argument
+label:  invalid argument: two right braces after an argument in its name, which end a template
+input:  "{{{foo{{{bar}}}}}baz}}}"
+output: [Text(text="{"), TemplateOpen(), Text(text="foo"), ArgumentOpen(), Text(text="bar"), ArgumentClose(), TemplateClose(), Text(text="baz}}}")]
+
+---
+
 name:   incomplete_open_only
 label:  incomplete arguments: just an open
 input:  "{{{"

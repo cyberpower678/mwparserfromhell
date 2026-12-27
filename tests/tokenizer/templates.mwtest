@@ -523,6 +523,27 @@ output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="
 
 ---
 
+name:   valid_param_name_two_templates
+label:  valid characters in template parameter name: two templates next to each other
+input:  "{{foo|{{bar}}{{baz}}=buzz}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TemplateOpen(), Text(text="bar"), TemplateClose(), TemplateOpen(), Text(text="baz"), TemplateClose(), TemplateParamEquals(), Text(text="buzz"), TemplateClose()]
+
+---
+
+name:   valid_param_name_argument_and_template
+label:  valid characters in template parameter name: an argument and a template next to each other
+input:  "{{foo|{{{bar}}}{{baz}}=buzz}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), ArgumentOpen(), Text(text="bar"), ArgumentClose(), TemplateOpen(), Text(text="baz"), TemplateClose(), TemplateParamEquals(), Text(text="buzz"), TemplateClose()]
+
+---
+
+name:   valid_unnamed_param_two_templates_and_heading
+label:  valid characters in unnamed template parameter: two templates next to each other, then a heading
+input:  "{{foo|{{bar}}{{baz}}\n== buzz ==\n}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TemplateOpen(), Text(text="bar"), TemplateClose(), TemplateOpen(), Text(text="baz"), TemplateClose(), Text(text="\n"), HeadingStart(level=2), Text(text=" buzz "), HeadingEnd(), Text(text="\n"), TemplateClose()]
+
+---
+
 name:   invalid_param_name_double_left_braces
 label:  invalid characters in template parameter name: double left braces
 input:  "{{foo|bar{{in\nvalid=baz}}"

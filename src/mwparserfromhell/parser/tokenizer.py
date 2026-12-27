@@ -330,8 +330,8 @@ class Tokenizer:
                 self._head += 1
 
         self._emit_all(self._pop())
-        if self._context & contexts.FAIL_NEXT:
-            self._context ^= contexts.FAIL_NEXT
+        # The braces were not text, which is what these are about
+        self._context &= ~(contexts.FAIL_NEXT | contexts.FAIL_ON_LBRACE)
 
     def _handle_template_param(self):
         """Handle a template parameter at the head of the string."""

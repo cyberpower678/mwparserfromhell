@@ -251,9 +251,8 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
         return -1;
     }
     Py_DECREF(tokenlist);
-    if (self->topstack->context & LC_FAIL_NEXT) {
-        self->topstack->context ^= LC_FAIL_NEXT;
-    }
+    // The braces were not text, which is what these are about
+    self->topstack->context &= ~(LC_FAIL_NEXT | LC_FAIL_ON_LBRACE);
     return 0;
 }
 
