@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +33,13 @@ if TYPE_CHECKING:
     from ..wikicode import Wikicode
 
 __all__ = ["Tag"]
+
+# How cells and captions of tables start. A pipe follows after their attributes
+_CELL_MARKUP = ("|", "||", "!", "!!", "|+")
+
+# The start of a cell whose pipe is escaped, like "width=5{{!}}". This is read as text.
+# In a tag like <ref>, it is no pipe of the cell
+_ESCAPED_PIPE = re.compile(r"[^\n|{}\[\]<]*\{\{!\}\}")
 
 
 class Tag(Node):
@@ -71,7 +79,8 @@ class Tag(Node):
             self.closing_wiki_markup = closing_wiki_markup
 
     def __str__(self) -> str:
-        if self.wiki_markup:
+        markup = self.wiki_markup
+        if markup:
             if self.attributes:
                 attrs = "".join([str(attr) for attr in self.attributes])
             else:
@@ -79,16 +88,20 @@ class Tag(Node):
             padding = self.padding or ""
             separator = self.wiki_style_separator or ""
             if self.self_closing:
-                return self.wiki_markup + attrs + padding + separator
+                return markup + attrs + padding + separator
+            contents = str(self.contents)
+            if attrs and not separator and markup in _CELL_MARKUP:
+                if markup == "|" and contents.startswith("+"):
+                    # This is a caption, and the plus sign belongs to its markup
+                    attrs, contents = "+" + attrs, contents[1:]
+                has_pipe = attrs.rstrip().endswith("|")
+                if _ESCAPED_PIPE.match(contents):
+                    separator = "" if contents.startswith(" ") else " "
+                elif not has_pipe and not contents.lstrip(" ").startswith("|"):
+                    # The markup of the next cell must not touch the pipe
+                    separator = "|" if contents else "| "
             close = self.closing_wiki_markup or ""
-            return (
-                self.wiki_markup
-                + attrs
-                + padding
-                + separator
-                + str(self.contents)
-                + close
-            )
+            return markup + attrs + padding + separator + contents + close
 
         result = ("</" if self.invalid else "<") + str(self.tag)
         if self.attributes:
@@ -253,7 +266,8 @@ class Tag(Node):
     def wiki_style_separator(self) -> str | None:
         """The separator between the padding and content in a wiki markup tag.
 
-        Essentially the wiki equivalent of the TagCloseOpen.
+        Essentially the wiki equivalent of the TagCloseOpen. If this is not set,
+        cells of tables still get a ``|`` there when they have attributes.
         """
         return self._wiki_style_separator
 
