@@ -85,7 +85,8 @@ SOFTWARE.
 
 /* Global contexts */
 
-#define GL_HEADING 0x1
+#define GL_HEADING     0x1
+#define GL_SECOND_PASS 0x2
 
 /* Aggregate contexts */
 

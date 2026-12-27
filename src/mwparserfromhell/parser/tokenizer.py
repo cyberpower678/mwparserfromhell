@@ -45,6 +45,7 @@ class BadRoute(Exception):
     def __init__(self, context=0):
         super().__init__()
         self.context = context
+        self.at_end = False  # Whether the text ended before a template did
 
 
 class _TagOpenData:
@@ -278,7 +279,8 @@ class Tokenizer:
             context |= contexts.HAS_TEMPLATE
         try:
             template = self._parse(context)
-        except BadRoute:
+        except BadRoute as route:
+            route.at_end = self._read() is END
             self._head = reset
             raise
         self._emit_first(tokens.TemplateOpen())
@@ -313,8 +315,8 @@ class Tokenizer:
             if braces == 2:
                 try:
                     self._parse_template(has_content)
-                except BadRoute:
-                    return self._emit_text_then_stack("{{")
+                except BadRoute as route:
+                    return self._handle_no_template(braces, route.at_end)
                 break
             try:
                 self._parse_argument()
@@ -323,8 +325,8 @@ class Tokenizer:
                 try:
                     self._parse_template(has_content)
                     braces -= 2
-                except BadRoute:
-                    return self._emit_text_then_stack("{" * braces)
+                except BadRoute as route:
+                    return self._handle_no_template(braces, route.at_end)
             if braces:
                 has_content = True
                 self._head += 1
@@ -332,6 +334,27 @@ class Tokenizer:
         self._emit_all(self._pop())
         if self._context & contexts.FAIL_NEXT:
             self._context ^= contexts.FAIL_NEXT
+
+    def _fail_parameter(self):
+        """Fail the template or argument that the current parameter is in."""
+        if self._context & contexts.DOUBLE:
+            self._pop()
+        self._fail_route()
+
+    def _handle_no_template(self, braces, at_end):
+        """Handle braces that are not the start of a template or an argument."""
+        around = self._stacks[-2][1]
+        if (
+            at_end
+            and around & contexts.TEMPLATE
+            and not around & contexts.EXT_LINK_URI
+            and not self._global & contexts.GL_SECOND_PASS
+        ):
+            # Without an end for a template in it, a template has no end either:
+            self._pop()
+            self._head = len(self._text)
+            self._fail_parameter()
+        self._emit_text_then_stack("{" * braces)
 
     def _handle_template_param(self):
         """Handle a template parameter at the head of the string."""
@@ -1029,6 +1052,9 @@ class Tokenizer:
                     self._head = reset
                     self._emit_text("''")
                     return
+                # If this is read again, the marks are text, and a "}}" between them can
+                # end a template:
+                self._global |= contexts.GL_SECOND_PASS
             else:
                 self._emit_text("''")
                 return
