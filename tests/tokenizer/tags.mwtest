@@ -670,6 +670,27 @@ output: [TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text
 
 ---
 
+name:   unparsable_close_newline
+label:  a tag that should not be put through the normal parser; its close tag has line breaks
+input:  "<nowiki>{{a}}</nowiki\n>{{b}}</nowiki>"
+output: [TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="{{a}}"), TagOpenClose(), Text(text="nowiki\n"), TagCloseClose(), TemplateOpen(), Text(text="b"), TemplateClose(), Text(text="</nowiki>")]
+
+---
+
+name:   unparsable_close_newlines
+label:  a tag that should not be put through the normal parser; its close tag has several kinds of whitespace
+input:  "<PRE>{{a}}</pre \n\t\n >{{b}}"
+output: [TagOpenOpen(), Text(text="PRE"), TagCloseOpen(padding=""), Text(text="{{a}}"), TagOpenClose(), Text(text="pre \n\t\n "), TagCloseClose(), TemplateOpen(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   unparsable_close_split
+label:  a tag that should not be put through the normal parser; a line break inside of the name is no close tag
+input:  "<nowiki>{{a}}</no\nwiki></nowiki\nb></nowiki\n>{{c}}"
+output: [TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="{{a}}</no\nwiki></nowiki\nb>"), TagOpenClose(), Text(text="nowiki\n"), TagCloseClose(), TemplateOpen(), Text(text="c"), TemplateClose()]
+
+---
+
 name:   non_ascii_open
 label:  a open tag containing non-ASCII characters
 input:  "<éxamplé>"

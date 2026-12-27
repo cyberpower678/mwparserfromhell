@@ -1640,7 +1640,9 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
                     }
                     return Tokenizer_pop(self);
                 }
-                if (!this || this == '\n') {
+                // No name has a marker, but it can have line ends after it. The end of
+                // the text counts as a marker too.
+                if (is_marker(this) && this != '\n') {
                 no_matching_end:
                     Textbuffer_dealloc(buffer);
                     self->head = reset;
