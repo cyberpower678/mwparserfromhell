@@ -29,6 +29,8 @@ SOFTWARE.
 /* Functions */
 
 int is_parsable(PyObject *);
+int is_separate(PyObject *);
+int is_end_tag(const TokenizerInput *, Py_ssize_t, int);
 int is_single(PyObject *);
 int is_single_only(PyObject *);
 int is_scheme(PyObject *, int);

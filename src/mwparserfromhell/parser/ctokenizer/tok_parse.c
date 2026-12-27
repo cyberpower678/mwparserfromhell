@@ -1664,6 +1664,74 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
 }
 
 /*
+    Return the position of the first end tag like </ref> after the head, or the length
+    of the whole text if there is none. This takes what is_separate() returned.
+*/
+static Py_ssize_t
+Tokenizer_find_end_tag(Tokenizer *self, int separate)
+{
+    EndTag *found = &self->end_tags[separate - 1];
+    PyObject *text = self->text.object;
+    Py_ssize_t length = PyUnicode_GET_LENGTH(text), index = self->head;
+
+    if (index < found->start || index > found->end) {
+        index = PyUnicode_FindChar(text, '<', index, length, 1);
+        while (index >= 0 && !is_end_tag(&self->text, index, separate)) {
+            index = PyUnicode_FindChar(text, '<', index + 1, length, 1);
+        }
+        found->start = self->head;
+        found->end = index < 0 ? length : index;
+    }
+    return found->end;
+}
+
+/*
+    Handle the body of a tag like <ref>, which is a text of its own. MediaWiki cuts it
+    out before it looks at what is in there.
+*/
+static PyObject *
+Tokenizer_handle_separate_tag(Tokenizer *self, int separate)
+{
+    Py_ssize_t length = self->text.length, end = Tokenizer_find_end_tag(self, separate);
+    PyObject *tag;
+    Py_UCS4 this;
+
+    if (end >= length) {
+        return Tokenizer_fail_route(self);
+    }
+    self->text.length = end;
+    self->topstack->context = 0;
+    tag = Tokenizer_parse(self, 0, 0);
+    self->text.length = length;
+    if (!tag) {
+        return NULL;
+    }
+    if (Tokenizer_push(self, 0)) {
+        Py_DECREF(tag);
+        return NULL;
+    }
+    if (Tokenizer_emit_all(self, tag)) {
+        Py_DECREF(tag);
+        return NULL;
+    }
+    Py_DECREF(tag);
+    if (Tokenizer_emit(self, TagOpenClose)) {
+        return NULL;
+    }
+    self->head = end + 2;
+    while ((this = Tokenizer_read(self, 0)) != '>') {
+        if (Tokenizer_emit_char(self, this)) {
+            return NULL;
+        }
+        self->head++;
+    }
+    if (Tokenizer_emit(self, TagCloseClose)) {
+        return NULL;
+    }
+    return Tokenizer_pop(self);
+}
+
+/*
     Handle the end of an implicitly closing single-only HTML tag.
 */
 static PyObject *
@@ -1768,7 +1836,7 @@ Tokenizer_really_parse_tag(Tokenizer *self)
     TagData *data = TagData_new(&self->text);
     PyObject *token, *text, *trash;
     Py_UCS4 this, next;
-    int can_exit;
+    int can_exit, separate;
 
     if (!data) {
         return NULL;
@@ -1817,6 +1885,11 @@ Tokenizer_really_parse_tag(Tokenizer *self)
             text = PyObject_GetAttrString(token, "text");
             if (!text) {
                 return NULL;
+            }
+            separate = is_separate(text);
+            if (separate) {
+                Py_DECREF(text);
+                return Tokenizer_handle_separate_tag(self, separate);
             }
             if (is_single_only(text)) {
                 Py_DECREF(text);
@@ -2728,7 +2801,10 @@ Tokenizer_handle_end(Tokenizer *self, uint64_t context)
             }
             single = is_single(text);
             Py_DECREF(text);
-            if (single) {
+            // In a <ref>, a tag like <li> without an end stays text, because it would
+            // hide the end of a template that it is in
+            if (single &&
+                self->text.length == PyUnicode_GET_LENGTH(self->text.object)) {
                 return Tokenizer_handle_single_tag_end(self);
             }
         } else {

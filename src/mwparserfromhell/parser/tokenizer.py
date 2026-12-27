@@ -30,6 +30,7 @@ from ..definitions import (
     get_html_tag,
     is_parsable,
     is_scheme,
+    is_separate,
     is_single,
     is_single_only,
 )
@@ -110,6 +111,8 @@ class Tokenizer:
     def __init__(self):
         self._text: list[str] = []
         self._head: int = 0
+        self._end: int = 0
+        self._end_tags: dict[str, tuple[int, int]] = {}
         self._stacks = []
         self._global = 0
         self._depth = 0
@@ -263,12 +266,11 @@ class Tokenizer:
         index = self._head + delta
         if index < 0:
             return START
-        try:
+        if index < self._end:
             return self._text[index]
-        except IndexError:
-            if strict:
-                self._fail_route()
-            return END
+        if strict:
+            self._fail_route()
+        return END
 
     def _parse_template(self, has_content):
         """Parse a template at the head of the wikicode string."""
@@ -906,6 +908,58 @@ class Tokenizer:
                 self._emit_text(this)
             self._head += 1
 
+    def _is_end_tag(self, index, name):
+        """Return whether there is an end tag like ``</ref>`` at an index."""
+        try:
+            if self._text[index + 1] != "/":
+                return False
+            end = index + 3
+            while self._text[end].isspace():
+                end += 1
+            if self._text[end] != ">":
+                return False
+        except IndexError:
+            return False
+        return "".join(self._text[index + 2 : end]).rstrip().lower() == name
+
+    def _find_end_tag(self, name):
+        """Return the index of the first end tag like ``</ref>`` after the head.
+
+        If there is none, this is the end of the whole string.
+        """
+        start, index = self._end_tags.get(name, (0, -1))
+        if not start <= self._head <= index:
+            start = self._head
+            try:
+                index = self._text.index("<", start)
+                while not self._is_end_tag(index, name):
+                    index = self._text.index("<", index + 1)
+            except ValueError:
+                index = len(self._text)
+            self._end_tags[name] = (start, index)
+        return index
+
+    def _handle_separate_tag(self):
+        """Handle the body of a tag like ``<ref>``, which is a text of its own.
+
+        MediaWiki cuts it out before it looks at what is in there.
+        """
+        end = self._find_end_tag(self._stack[1].text.lower())
+        if end >= self._end:
+            self._fail_route()
+        outer, self._end = self._end, end
+        self._context = 0
+        tag = self._parse(push=False)
+        self._end = outer
+        self._head = self._text.index(">", end)
+        closing = "".join(self._text[end + 2 : self._head])
+        tag += [
+            tokens.TagOpenClose(),
+            tokens.Text(text=closing),
+            tokens.TagCloseClose(),
+        ]
+        return tag
+
     def _handle_single_only_tag_end(self):
         """Handle the end of an implicitly closing single-only HTML tag."""
         padding = self._stack.pop().padding
@@ -963,6 +1017,8 @@ class Tokenizer:
             elif this == ">" and can_exit:
                 self._handle_tag_close_open(data, tokens.TagCloseOpen)
                 self._context = contexts.TAG_BODY
+                if is_separate(self._stack[1].text):
+                    return self._handle_separate_tag()
                 if is_single_only(self._stack[1].text):
                     return self._handle_single_only_tag_end()
                 if is_parsable(self._stack[1].text):
@@ -1338,7 +1394,13 @@ class Tokenizer:
     def _handle_end(self):
         """Handle the end of the stream of wikitext."""
         if self._context & contexts.FAIL:
-            if self._context & contexts.TAG_BODY and is_single(self._stack[1].text):
+            # In a <ref>, a tag like <li> without an end stays text, because it would
+            # hide the end of a template that it is in
+            if (
+                self._context & contexts.TAG_BODY
+                and self._end == len(self._text)
+                and is_single(self._stack[1].text)
+            ):
                 return self._handle_single_tag_end()
             if self._context & contexts.TABLE_CELL_OPEN:
                 self._pop()
@@ -1588,6 +1650,8 @@ class Tokenizer:
         split = self.regex.split(text)
         self._text = [segment for segment in split if segment]
         self._head = self._global = self._depth = 0
+        self._end = len(self._text)
+        self._end_tags = {}
         self._bad_routes = set()
         self._skip_style_tags = skip_style_tags
 

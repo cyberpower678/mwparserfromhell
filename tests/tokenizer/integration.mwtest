@@ -117,6 +117,13 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), ExternalLink
 
 ---
 
+name:   open_syntax_inside_ref
+label:  what has no end inside of a reference does not disrupt what is around it (see issue #249)
+input:  "{{a|b<ref>{{c|d=e</ref>|f=<ref>}}</ref>}}{{{g|<ref>}}}</ref>}}}[[h|<ref>]]</ref>]]''<ref>i''</ref>j''\n== <ref>k\n</ref> ==\n{|\n| <ref>\n|}</ref>\n|}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="{{c|d=e"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TemplateParamSeparator(), Text(text="f"), TemplateParamEquals(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="}}"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TemplateClose(), ArgumentOpen(), Text(text="g"), ArgumentSeparator(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="}}}"), TagOpenClose(), Text(text="ref"), TagCloseClose(), ArgumentClose(), WikilinkOpen(), Text(text="h"), WikilinkSeparator(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="]]"), TagOpenClose(), Text(text="ref"), TagCloseClose(), WikilinkClose(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="i''"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="j"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), Text(text=" "), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="k\n"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text=" "), HeadingEnd(), Text(text="\n"), TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" "), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\n|}"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
 name:   link_inside_tag_style
 label:  an external link nested inside style tags
 input:  "''http://example.com''"
