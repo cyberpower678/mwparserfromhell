@@ -32,6 +32,7 @@ __all__ = [
     "get_html_tag",
     "is_parsable",
     "is_scheme",
+    "is_separate",
     "is_single",
     "is_single_only",
     "is_visible",
@@ -103,6 +104,9 @@ INVISIBLE_TAGS = [
     "timeline",
 ]
 
+# Extension tags whose contents are wikicode. MediaWiki parses it as a text of its own.
+SEPARATE_TAGS = ["indicator", "poem", "ref", "references"]
+
 # [wikimedia/mediawiki.git]/includes/parser/Sanitizer.php @ 95e17ee645
 SINGLE_ONLY = ["br", "wbr", "hr", "meta", "link", "img"]
 SINGLE = SINGLE_ONLY + ["li", "dt", "dd", "th", "td", "tr"]
@@ -123,6 +127,14 @@ def get_html_tag(markup: str) -> str:
 def is_parsable(tag: str) -> bool:
     """Return if the given *tag*'s contents should be passed to the parser."""
     return tag.lower() not in PARSER_BLACKLIST
+
+
+def is_separate(tag: str) -> bool:
+    """Return if the given *tag*'s contents are a text of their own.
+
+    They always end at the first end tag, and nothing in them can go on after that.
+    """
+    return tag.lower() in SEPARATE_TAGS
 
 
 def is_visible(tag: str) -> bool:

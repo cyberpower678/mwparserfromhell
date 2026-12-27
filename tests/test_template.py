@@ -208,6 +208,38 @@ def test_add_showkey_before_hidden():
     assert "{{a||b|3=e|4=d}}" == node2
 
 
+@pytest.mark.parametrize(
+    "text, value, expected",
+    [
+        ("{{a|b|c}}", '<i class="d">e</i>', '{{a|1=<i class="d">e</i>|2=c}}'),
+        ("{{a|b|c}}", "''d=e''", "{{a|1=''d=e''|2=c}}"),
+        ("{{a|b|c}}", '<ref name="d">e</ref>', '{{a|<ref name="d">e</ref>|c}}'),
+        ("{{a|b|c}}", "<nowiki>=</nowiki>", "{{a|<nowiki>=</nowiki>|c}}"),
+        ("{{a|b|c}}", "[http://d <i e=f>g</i>]", "{{a|1=[http://d <i e=f>g</i>]|2=c}}"),
+        ("{{a|b|c}}", "=d", "{{a|&#61;d|c}}"),
+        # These equal signs do not count, so all keys stay hidden
+        ("{{a|b| c }}", "''{{d|e=f}}''", "{{a|''{{d|e=f}}''| c }}"),
+        ("{{a|b| c }}", "<b>[[d|e=f]]</b>", "{{a|<b>[[d|e=f]]</b>| c }}"),
+        ("{{a|b| c }}", "''d<!--=-->''", "{{a|''d<!--=-->''| c }}"),
+        ("{{a|b| c }}", "<b><ref name=d /></b>", "{{a|<b><ref name=d /></b>| c }}"),
+        ("{{a|b|c}}", "''[http://d?e=f]''", "{{a|1=''[http://d?e=f]''|2=c}}"),
+        ("{{a|b|c}}", "<b><i d=e>f</i></b>", "{{a|1=<b><i d=e>f</i></b>|2=c}}"),
+        ("{{a#d|b|c}}", "''d=e''", "{{a#d|1=''d=e''|2=c}}"),
+        # A parser function would print the key
+        ("{{#if:a|b|c}}", "<i d=e>f</i>", "{{#if:a|<i d=e>f</i>|c}}"),
+        ("{{safesubst:#if:a|b|c}}", "''d=e''", "{{safesubst:#if:a|''d=e''|c}}"),
+        ("{{<!--b-->#if:a|b|c}}", "''d=e''", "{{<!--b-->#if:a|''d=e''|c}}"),
+        ("{{gender:a|b|c}}", "<i d=e>f</i>", "{{gender:a|<i d=e>f</i>|c}}"),
+        ("{{PLURAL:2|b|c}}", "''d=e''", "{{PLURAL:2|''d=e''|c}}"),
+    ],
+)
+def test_add_markup_with_equals(text, value, expected):
+    """test that the key is shown if there is an equal sign that cannot be escaped"""
+    node = parse(text).filter_templates()[0]
+    node.add("1", value)
+    assert expected == node
+
+
 def test_add():
     """test Template.add()"""
     node1 = Template(wraptext("a"), [pgens("b", "c"), pgenh("1", "d")])
