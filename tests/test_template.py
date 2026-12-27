@@ -498,6 +498,29 @@ def test_add_hidden_key_next_to_one_of_equal_params(index, before, after):
     assert after == node2
 
 
+@pytest.mark.parametrize(
+    "text, params, position, expected",
+    [
+        ("{{a|b=c|d=e}}", {"x": 1, "y": 2, "z": 3}, "b", "{{a|b=c|x=1|y=2|z=3|d=e}}"),
+        ("{{a|b=c|d=e}}", {"x": 1, "y": 2, "z": 3}, "d", "{{a|b=c|d=e|x=1|y=2|z=3}}"),
+        # A parameter that exists stays where it is
+        ("{{a|b=c|d=e}}", {"x": 1, "d": 2, "z": 3}, "b", "{{a|b=c|x=1|z=3|d=2}}"),
+        ("{{a|b=c|d=e}}", {"b": 1, "y": 2, "z": 3}, "b", "{{a|b=1|y=2|z=3|d=e}}"),
+        # In another order, they would have other numbers
+        ("{{a|b|c=d}}", {"2": "e", "3": "f"}, "1", "{{a|b|e|f|c=d}}"),
+        ("{{a|b|c=d}}", {"2": "", "3": "", "4": "e"}, "1", "{{a|b|||e|c=d}}"),
+        ("{{a|b|c}}", {"3": "b", "4": "d"}, "2", "{{a|b|c|b|d}}"),
+    ],
+)
+def test_update_order(text, params, position, expected):
+    """test that Template.update() adds parameters in the given order"""
+    node1, node2 = (parse(text).filter_templates()[0] for _ in range(2))
+    node1.update(params, after=position)
+    node2.update(params, after=node2.get(position))
+    assert expected == node1
+    assert expected == node2
+
+
 def test_remove():
     """test Template.remove()"""
     node1 = Template(wraptext("foobar"))

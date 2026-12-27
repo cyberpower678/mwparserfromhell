@@ -391,10 +391,13 @@ class Template(Node):
         - *params*: A dictionary mapping parameter names to values.
         - *kwargs*: Optional arguments that will be applied to all parameters, matching
           the same arguments in :meth:`add` (*showkey*, *before*, *after*,
-          *preserve_spacing*).
+          *preserve_spacing*). New parameters are added in the order of *params*.
         """
         for name, value in params.items():
-            self.add(name, value, **kwargs)
+            count = len(self.params)
+            param = self.add(name, value, **kwargs)
+            if kwargs.get("after") is not None and len(self.params) > count:
+                kwargs["after"] = param  # The next one goes behind this one
 
     def __setitem__(self, name: Any, value: Any) -> Parameter:
         return self.add(name, value)
