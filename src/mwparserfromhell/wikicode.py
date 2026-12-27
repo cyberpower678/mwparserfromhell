@@ -128,6 +128,8 @@ class Wikicode(StringMixIn):
         if matches:
             if callable(matches):
                 return matches
+            elif isinstance(matches, re.Pattern):
+                return lambda obj: matches.search(str(obj))
             else:
                 return lambda obj: re.search(matches, str(obj), flags)
         else:
@@ -625,7 +627,7 @@ class Wikicode(StringMixIn):
         with :func:`re.search`). If *matches* is a regex, the flags passed to
         :func:`re.search` are :const:`re.IGNORECASE`, :const:`re.DOTALL`, and
         :const:`re.UNICODE`, but custom flags can be specified by passing
-        *flags*.
+        *flags*. A compiled regex keeps its own flags.
         """
         gen = self._indexed_ifilter(recursive, matches, flags, forcetype)
         return (node for i, node in gen)
