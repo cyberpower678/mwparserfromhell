@@ -1479,7 +1479,7 @@ class Tokenizer:
                     self._emit_text("=")
             elif this == "=" and self._context & contexts.HEADING:
                 return self._handle_heading_end()
-            elif this == "\n" and self._context & contexts.HEADING:
+            elif this == "\n" and self._context & (contexts.HEADING | contexts.STYLE):
                 self._fail_route()
             elif this == "&":
                 self._parse_entity()

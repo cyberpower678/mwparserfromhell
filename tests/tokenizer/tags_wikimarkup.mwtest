@@ -55,9 +55,9 @@ output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(tex
 ---
 
 name:   multiline_italics
-label:  italics spanning mulitple lines
+label:  invalid italics: the end is on another line
 input:  "foo\nbar''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines''foo\n\nbar"
-output: [Text(text="foo\nbar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="testing\ntext\nspanning\n\n\n\n\nmultiple\nlines"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="foo\n\nbar")]
+output: [Text(text="foo\nbar''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines''foo\n\nbar")]
 
 ---
 
@@ -98,9 +98,9 @@ output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(te
 ---
 
 name:   multiline_bold
-label:  bold spanning mulitple lines
+label:  invalid bold: the end is on another line
 input:  "foo\nbar'''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines'''foo\n\nbar"
-output: [Text(text="foo\nbar"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="testing\ntext\nspanning\n\n\n\n\nmultiple\nlines"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="foo\n\nbar")]
+output: [Text(text="foo\nbar'''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines'''foo\n\nbar")]
 
 ---
 
@@ -181,6 +181,34 @@ output: [Text(text="none"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagC
 
 ---
 
+name:   both_then_bold_on_next_line
+label:  text that starts bold/italic, where only the italics end on the same line
+input:  "'''''both''\nbold'''"
+output: [Text(text="'''"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="both"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\nbold'''")]
+
+---
+
+name:   italics_with_newline_in_other_markup
+label:  italics that hold newlines, but only inside of other markup, and invalid ones that hold a newline of their own
+input:  "''foo{{bar|\nbaz}}<!--\n-->[[spam|\neggs]]<ref>\nham</ref>''\n''foo\nbar''"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TemplateOpen(), Text(text="bar"), TemplateParamSeparator(), Text(text="\nbaz"), TemplateClose(), CommentStart(), Text(text="\n"), CommentEnd(), WikilinkOpen(), Text(text="spam"), WikilinkSeparator(), Text(text="\neggs"), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\nham"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\n''foo\nbar''")]
+
+---
+
+name:   italics_do_not_hide_heading
+label:  italics without an end, and a heading and other italics after them
+input:  "''foo\n== bar ==\n''baz''"
+output: [Text(text="''foo\n"), HeadingStart(level=2), Text(text=" bar "), HeadingEnd(), Text(text="\n"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   italics_do_not_hide_list
+label:  italics that start in one item of a list and end in the next one
+input:  "* ''foo\n* bar''"
+output: [TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" ''foo\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" bar''")]
+
+---
+
 name:   five_three
 label:  five ticks to open, three to close (bold)
 input:  "'''''foobar'''"
@@ -213,6 +241,13 @@ name:   two_three
 label:  two ticks to open, three to close
 input:  "foo ''bar''' baz"
 output: [Text(text="foo "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar'"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text=" baz")]
+
+---
+
+name:   two_three_newline_three
+label:  two ticks to open, three to close, and bold text on a later line (see issue #353)
+input:  "''foo'''s bar\n\n* '''baz'''"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo'"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="s bar\n\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" "), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
 
 ---
 
