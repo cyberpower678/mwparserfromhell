@@ -176,6 +176,33 @@ def test_has():
     assert node2.has_param(1, False) is True
 
 
+def test_name_with_comment():
+    """test that a comment in the name of a parameter is ignored, as by MediaWiki"""
+    text = "{{a|b<!-- c -->=d|<!--e\n=--> f = g|b=h}}"
+    node = parse(text).filter_templates()[0]
+    assert node.has("b") and node.has("f")
+    assert "h" == node.get("b").value
+    assert node.params[1] is node.get("f") is node.get(node.params[1].name)
+    assert node.params[2] is node.get(node.params[0].name)
+    node.add("f", "i")
+    node.add("j", "k", after="f")
+    assert "{{a|b<!-- c -->=d|<!--e\n=--> f = i|j=k|b=h}}" == node
+    node.add("b", "l")
+    assert "{{a|b<!-- c -->=l|<!--e\n=--> f = i|j=k}}" == node
+    node.remove("b")
+    node.remove("f", keep_field=True)
+    assert "{{a|<!--e\n=--> f = |j=k}}" == node
+    with pytest.raises(ValueError):
+        node.get("b")
+
+
+def test_name_with_many_comment_starts():
+    """test that a name takes no time if there are many comments in it without an end"""
+    name = "b<nowiki>" + "<!--" * 50000 + "</nowiki>"  # Half a minute with a regex
+    node = Template(wraptext("a"), [Parameter("<!-- c -->" + name, "d")])
+    assert "d" == node.get(name).value
+
+
 def test_get():
     """test Template.get()"""
     node1 = Template(wraptext("foobar"))
