@@ -29,6 +29,7 @@ from typing import ClassVar, Literal, cast, overload
 from ..definitions import (
     get_html_tag,
     is_parsable,
+    is_parser_function,
     is_scheme,
     is_single,
     is_single_only,
@@ -276,14 +277,42 @@ class Tokenizer:
         context = contexts.TEMPLATE_NAME
         if has_content:
             context |= contexts.HAS_TEMPLATE
+        function = self._read_function_name()
         try:
-            template = self._parse(context)
+            if function:
+                # What follows is not the name of a page, but an argument like others:
+                self._push(contexts.TEMPLATE_PARAM_VALUE)
+                self._textbuffer = function
+                self._head += len(function)
+                template = self._parse(push=False)
+            else:
+                template = self._parse(context)
         except BadRoute:
             self._head = reset
             raise
         self._emit_first(tokens.TemplateOpen())
         self._emit_all(template)
         self._emit(tokens.TemplateClose())
+
+    def _read_function_name(self):
+        """Return the name of a parser function at the head, and the colon after it.
+
+        This is a list of its parts. It is empty if there is no function whose first
+        argument can be any text. ``subst:`` or ``safesubst:`` can be in front.
+        """
+        parts, start = [], 0
+        ends = ("{", "}", "[", "]", "<", ">", "|", END)
+        while (this := self._read(len(parts))) not in ends:
+            parts.append(this)
+            if this == ":":
+                name = "".join(parts[start:-1]).lstrip()
+                # Every wiki has other ones with a "#", so any name will do there:
+                if name.startswith("#") or is_parser_function(name):
+                    return parts
+                if start or name.lower() not in ("subst", "safesubst"):
+                    break
+                start = len(parts)
+        return []
 
     def _parse_argument(self):
         """Parse an argument at the head of the wikicode string."""

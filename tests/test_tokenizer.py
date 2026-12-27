@@ -31,6 +31,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from mwparserfromhell.definitions import PARSER_FUNCTIONS
 from mwparserfromhell.parser import contexts, tokens
 from mwparserfromhell.parser.builder import Builder
 from mwparserfromhell.parser.tokenizer import Tokenizer as PyTokenizer
@@ -147,6 +148,16 @@ def test_c_tokenizer_uses_c():
     assert CTokenizer is not None
     assert CTokenizer.USES_C is True
     assert CTokenizer().USES_C is True
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_same_parser_functions():
+    """both tokenizers know the same parser functions"""
+    assert CTokenizer is not None
+    for name in (*PARSER_FUNCTIONS, "unknown"):
+        for function in (name, name.lower(), name.upper(), name + "x"):
+            text = f"{{{{{function}:[a]}}}}"
+            assert PyTokenizer().tokenize(text) == CTokenizer().tokenize(text)
 
 
 def test_describe_context():

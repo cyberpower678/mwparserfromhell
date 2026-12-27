@@ -32,6 +32,7 @@ int is_parsable(PyObject *);
 int is_single(PyObject *);
 int is_single_only(PyObject *);
 int is_scheme(PyObject *, int);
+int is_parser_function(const char *, const char *);
 
 /* Macros */
 

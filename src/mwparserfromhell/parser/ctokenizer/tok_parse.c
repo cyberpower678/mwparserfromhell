@@ -33,7 +33,8 @@ SOFTWARE.
 #define URISCHEME  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-"
 
 #define MAX_BRACES 255
-#define MAX_ENTITY_SIZE 8
+#define MAX_ENTITY_SIZE   8
+#define MAX_FUNCTION_SIZE 19 // Length of the longest one in definitions.c
 
 typedef struct {
     PyObject *title;
@@ -106,20 +107,87 @@ strip_tag_name(PyObject *token, int take_attr)
 }
 
 /*
+    Return the length of the name of a parser function at the head, including the colon
+    after it, or 0 if there is none whose first argument can be any text. "subst:" or
+    "safesubst:" can be in front.
+*/
+static Py_ssize_t
+Tokenizer_read_function_name(Tokenizer *self)
+{
+    char name[MAX_FUNCTION_SIZE + 1], lowered[MAX_FUNCTION_SIZE + 1];
+    Py_ssize_t end = 0, length;
+    int has_subst = 0;
+    Py_UCS4 this;
+
+    while (1) {
+        while (Py_UNICODE_ISSPACE(Tokenizer_read(self, end))) {
+            end++;
+        }
+        if (Tokenizer_read(self, end) == '#') {
+            // Every wiki has other ones of these, so any name will do
+            while (self->head + ++end < self->text.length) {
+                this = Tokenizer_read(self, end);
+                if (this == ':') {
+                    return end + 1;
+                }
+                if (this == '{' || this == '}' || this == '[' || this == ']' ||
+                    this == '<' || this == '>' || this == '|') {
+                    return 0;
+                }
+            }
+            return 0;
+        }
+        length = 0;
+        while ((this = Tokenizer_read(self, end + length)) < 128 && Py_ISALPHA(this)) {
+            if (length == MAX_FUNCTION_SIZE) {
+                return 0;
+            }
+            name[length] = (char) this;
+            lowered[length++] = (char) Py_TOLOWER(this);
+        }
+        name[length] = lowered[length] = '\0';
+        if (this != ':') {
+            return 0;
+        }
+        end += length + 1;
+        if (is_parser_function(name, lowered)) {
+            return end;
+        }
+        if (has_subst || (strcmp(lowered, "subst") && strcmp(lowered, "safesubst"))) {
+            return 0;
+        }
+        has_subst = 1;
+    }
+}
+
+/*
     Parse a template at the head of the wikicode string.
 */
 static int
 Tokenizer_parse_template(Tokenizer *self, int has_content)
 {
-    PyObject *template;
-    Py_ssize_t reset = self->head;
+    PyObject *template = NULL;
+    Py_ssize_t reset = self->head, length = Tokenizer_read_function_name(self);
     uint64_t context = LC_TEMPLATE_NAME;
 
     if (has_content) {
         context |= LC_HAS_TEMPLATE;
     }
-
-    template = Tokenizer_parse(self, context, 1);
+    if (!length) {
+        template = Tokenizer_parse(self, context, 1);
+    } else if (!Tokenizer_check_route(self, LC_TEMPLATE_PARAM_VALUE)) {
+        // What follows is not the name of a page, but an argument like the others
+        if (Tokenizer_push(self, LC_TEMPLATE_PARAM_VALUE)) {
+            return -1;
+        }
+        for (; length > 0; length--) {
+            if (Tokenizer_emit_char(self, Tokenizer_read(self, 0))) {
+                return -1;
+            }
+            self->head++;
+        }
+        template = Tokenizer_parse(self, 0, 0);
+    }
     if (BAD_ROUTE) {
         self->head = reset;
         return 0;
