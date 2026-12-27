@@ -517,8 +517,7 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
         if (!buffer) {
             return -1;
         }
-        while (self->head < self->text.length) {
-            this = Tokenizer_read(self, 0);
+        while ((this = Tokenizer_read(self, 0)), 1) {
             i = 0;
             while (1) {
                 if (!valid[i]) {
@@ -712,8 +711,7 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
         return NULL;
     }
     this = Tokenizer_read(self, 0);
-    if (self->head >= self->text.length || this == '\n' || this == ' ' ||
-        this == ']') {
+    if (self->head >= self->text.length || this == '\n' || this == ' ' || this == ']') {
         return Tokenizer_fail_route(self);
     }
     if (!brackets && this == '[') {
