@@ -131,15 +131,13 @@ saving the page!) by calling ``str()`` on it:
   True
 
 To get section headings, use ``filter_headings()``. Each ``Heading`` has a
-``level`` and a ``title`` (a ``Wikicode`` object). Use ``recursive=False`` to
-exclude headings nested inside other nodes, such as templates. This still
-includes subheadings at the top level of the parsed text:
+``level`` and a ``title`` (a ``Wikicode`` object):
 
 .. code-block:: python
 
   >>> text = "== History ==\nText.\n=== [[Early history|Early years]] ===\nMore text."
   >>> code = mwparserfromhell.parse(text)
-  >>> headings = code.filter_headings(recursive=False)
+  >>> headings = code.filter_headings()
   >>> [(heading.level, str(heading.title).strip()) for heading in headings]
   [(2, 'History'), (3, '[[Early history|Early years]]')]
   >>> [heading.title.strip_code().strip() for heading in headings]
