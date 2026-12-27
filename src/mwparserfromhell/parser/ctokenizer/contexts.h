@@ -85,7 +85,8 @@ SOFTWARE.
 
 /* Global contexts */
 
-#define GL_HEADING 0x1
+#define GL_HEADING     0x1
+#define GL_SECOND_PASS 0x2
 
 /* Aggregate contexts */
 
@@ -96,6 +97,8 @@ SOFTWARE.
     (LC_TEMPLATE_NAME | LC_WIKILINK_TITLE | LC_EXT_LINK_TITLE |                        \
      LC_TEMPLATE_PARAM_KEY | LC_ARGUMENT_NAME)
 #define AGG_DOUBLE (LC_TEMPLATE_PARAM_KEY | LC_TAG_CLOSE | LC_TABLE_ROW_OPEN)
+#define AGG_PARAMETER                                                                  \
+    (LC_TEMPLATE_PARAM_KEY | LC_TEMPLATE_PARAM_VALUE | LC_ARGUMENT_DEFAULT)
 #define AGG_NO_WIKILINKS                                                               \
     (LC_TEMPLATE_NAME | LC_ARGUMENT_NAME | LC_WIKILINK_TITLE | LC_EXT_LINK_URI)
 #define AGG_NO_EXT_LINKS                                                               \

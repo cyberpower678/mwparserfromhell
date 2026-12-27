@@ -103,12 +103,14 @@ Local (stack-specific) contexts:
 Global contexts:
 
 * :const:`GL_HEADING`
+* :const:`GL_SECOND_PASS`
 
 Aggregate contexts:
 
 * :const:`FAIL`
 * :const:`UNSAFE`
 * :const:`DOUBLE`
+* :const:`PARAMETER`
 * :const:`NO_WIKILINKS`
 * :const:`NO_EXT_LINKS`
 
@@ -202,6 +204,7 @@ HTML_ENTITY = 1 << 37
 # Global contexts:
 
 GL_HEADING = 1 << 0
+GL_SECOND_PASS = 1 << 1
 
 # Aggregate contexts:
 
@@ -215,6 +218,7 @@ UNSAFE = (
     + TAG_CLOSE
 )
 DOUBLE = TEMPLATE_PARAM_KEY + TAG_CLOSE + TABLE_ROW_OPEN
+PARAMETER = TEMPLATE_PARAM_KEY + TEMPLATE_PARAM_VALUE + ARGUMENT_DEFAULT
 NO_WIKILINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK_URI
 NO_EXT_LINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK
 

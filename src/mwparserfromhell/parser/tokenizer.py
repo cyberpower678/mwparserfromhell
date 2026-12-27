@@ -134,6 +134,18 @@ class Tokenizer:
         self._stacks[-1][1] = value
 
     @property
+    def _open_braces(self):
+        """How many ``{{`` in the current parameter are text and not closed yet.
+
+        They belong to the next ``}}``, and nothing before that can end the parameter.
+        """
+        return self._stacks[-1][4]
+
+    @_open_braces.setter
+    def _open_braces(self, value):
+        self._stacks[-1][4] = value
+
+    @property
     def _textbuffer(self):
         """The current textbuffer."""
         return self._stacks[-1][2]
@@ -158,7 +170,7 @@ class Tokenizer:
         if new_ident in self._bad_routes:
             raise BadRoute(context)
 
-        self._stacks.append([[], context, [], new_ident])
+        self._stacks.append([[], context, [], new_ident, 0])
         self._depth += 1
 
     def _push_textbuffer(self):
@@ -316,7 +328,7 @@ class Tokenizer:
                 try:
                     self._parse_template(has_content)
                 except BadRoute:
-                    return self._emit_text_then_stack("{{")
+                    return self._handle_no_template(braces)
                 break
             try:
                 self._parse_argument()
@@ -326,7 +338,7 @@ class Tokenizer:
                     self._parse_template(has_content)
                     braces -= 2
                 except BadRoute:
-                    return self._emit_text_then_stack("{" * braces)
+                    return self._handle_no_template(braces)
             if braces:
                 has_content = True
                 self._head += 1
@@ -335,8 +347,29 @@ class Tokenizer:
         # The braces were not text, which is what these are about
         self._context &= ~(contexts.FAIL_NEXT | contexts.FAIL_ON_LBRACE)
 
+    def _fail_parameter(self):
+        """Fail the template or argument that the current parameter is in."""
+        if self._context & contexts.DOUBLE:
+            self._pop()
+        self._fail_route()
+
+    def _handle_no_template(self, braces):
+        """Handle braces that are not the start of a template or an argument.
+
+        In a parameter, they still belong together with the ``}}`` that follow.
+        """
+        self._emit_text_then_stack("{" * braces)
+        if self._context & contexts.PARAMETER:
+            # A free link ends before their "}}", so they are open in what it is in:
+            stack = self._stacks[-2 if self._context & contexts.EXT_LINK_URI else -1]
+            stack[1] &= ~contexts.FAIL_ON_LBRACE
+            stack[4] += braces // 2
+
     def _handle_template_param(self):
         """Handle a template parameter at the head of the string."""
+        if self._open_braces or self._context & contexts.WIKILINK:
+            self._emit_text("|")
+            return
         if self._context & contexts.TEMPLATE_NAME:
             if not self._context & (contexts.HAS_TEXT | contexts.HAS_TEMPLATE):
                 self._fail_route()
@@ -351,6 +384,9 @@ class Tokenizer:
 
     def _handle_template_param_value(self):
         """Handle a template parameter's value at the head of the string."""
+        if self._open_braces:
+            self._emit_text("=")
+            return
         self._emit_all(self._pop())
         self._context ^= contexts.TEMPLATE_PARAM_KEY
         self._context |= contexts.TEMPLATE_PARAM_VALUE
@@ -390,8 +426,8 @@ class Tokenizer:
                 # Otherwise, actually parse it as a wikilink:
                 wikilink = self._parse(contexts.WIKILINK_TITLE)
             except BadRoute:
-                self._head = reset
-                self._emit_text("[[")
+                self._head = reset + 1
+                self._handle_no_wikilink()
             else:
                 self._emit(tokens.WikilinkOpen())
                 self._emit_all(wikilink)
@@ -407,6 +443,39 @@ class Tokenizer:
             self._emit(tokens.ExternalLinkOpen(brackets=True))
             self._emit_all(link)
             self._emit(tokens.ExternalLinkClose())
+
+    def _handle_no_wikilink(self):
+        """Handle the ``[[`` before the head, which does not start a wikilink.
+
+        If this is in a parameter and a ``]]`` for it follows there, the title is
+        invalid. These two belong together, so nothing between them can end the
+        parameter.
+        """
+        reset = self._head
+        content = None
+        if self._context & contexts.PARAMETER:
+            # No other route is in a link and in a parameter at the same time:
+            context = contexts.WIKILINK_TEXT | contexts.TEMPLATE_PARAM_VALUE
+            try:
+                content = self._parse(context)
+            except BadRoute:
+                if not self._global & contexts.GL_SECOND_PASS and (
+                    self._read() is END
+                    or (self._context & contexts.WIKILINK and not self._open_braces)
+                ):
+                    # What it is in has no end either:
+                    self._fail_parameter()
+        self._emit_text("[[")
+        if content is None:
+            self._head = reset - 1
+            return
+        last = "]]"
+        if content and isinstance(content[-1], tokens.Text):
+            # This must become one token with the text that follows:
+            last = content.pop().text + last
+        if content:
+            self._emit_all(content)
+        self._emit_text(last)
 
     def _handle_wikilink_separator(self):
         """Handle the separator between a wikilink's title and its text."""
@@ -1085,6 +1154,9 @@ class Tokenizer:
                     self._head = reset
                     self._emit_text("''")
                     return
+                # If this is read again, the marks are text, and a "}}" between them can
+                # end a template:
+                self._global |= contexts.GL_SECOND_PASS
             else:
                 self._emit_text("''")
                 return
@@ -1504,7 +1576,14 @@ class Tokenizer:
                     self._parse_heading()
                 else:
                     self._handle_template_param_value()
+            elif this == nxt == "}" and self._open_braces:
+                self._emit_text("}}")
+                self._head += 1
+                self._context &= ~contexts.FAIL_ON_RBRACE
+                self._open_braces -= 1
             elif this == nxt == "}" and self._context & contexts.TEMPLATE:
+                if self._context & contexts.WIKILINK:
+                    self._fail_route()
                 return self._handle_template_end()
             elif this == "|" and self._context & contexts.ARGUMENT_NAME:
                 self._handle_argument_separator()
@@ -1522,7 +1601,11 @@ class Tokenizer:
                     self._emit_text("[")
             elif this == "|" and self._context & contexts.WIKILINK_TITLE:
                 self._handle_wikilink_separator()
-            elif this == nxt == "]" and self._context & contexts.WIKILINK:
+            elif (
+                this == nxt == "]"
+                and self._context & contexts.WIKILINK
+                and not self._open_braces
+            ):
                 return self._handle_wikilink_end()
             elif this == "[":
                 self._parse_external_link(True)

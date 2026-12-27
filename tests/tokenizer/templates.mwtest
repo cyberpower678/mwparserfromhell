@@ -372,7 +372,7 @@ output: [TemplateOpen(), Text(text="\nfoo\n"), TemplateParamSeparator(), Text(te
 name:   newlines_wildcard_redux_invalid
 label:  a variation of the newlines_wildcard_redux test that is invalid
 input:  "{{\nfoo\n|\n{{\nb\nar\n|\nb\naz\n=\nb\niz\n}}\n=\nb\nuzz\n}}"
-output: [TemplateOpen(), Text(text="\nfoo\n"), TemplateParamSeparator(), Text(text="\n{{\nb\nar\n"), TemplateParamSeparator(), Text(text="\nb\naz\n"), TemplateParamEquals(), Text(text="\nb\niz\n"), TemplateClose(), Text(text="\n=\nb\nuzz\n}}")]
+output: [TemplateOpen(), Text(text="\nfoo\n"), TemplateParamSeparator(), Text(text="\n{{\nb\nar\n|\nb\naz\n=\nb\niz\n}}\n"), TemplateParamEquals(), Text(text="\nb\nuzz\n"), TemplateClose()]
 
 ---
 
@@ -551,10 +551,80 @@ output: [Text(text="{{foo|bar{{in\nvalid=baz}}")]
 
 ---
 
-name:   invalid_param_name_double_braces
-label:  invalid characters in template parameter name: double left and right braces
+name:   valid_param_name_double_braces
+label:  valid characters in template parameter name: double left and right braces
 input:  "{{foo|bar{{in\nvalid}}=baz}}"
-output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar{{in\nvalid"), TemplateClose(), Text(text="=baz}}")]
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar{{in\nvalid}}"), TemplateParamEquals(), Text(text="baz"), TemplateClose()]
+
+---
+
+name:   no_name_in_param
+label:  a template without a name in the parameter of another one, which goes on after it
+input:  "{{a|{{}}|{{|b}}|c}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{}}"), TemplateParamSeparator(), Text(text="{{|b}}"), TemplateParamSeparator(), Text(text="c"), TemplateClose()]
+
+---
+
+name:   invalid_name_in_param
+label:  an invalid template keeps its pipe and its braces
+input:  "{{a|{{b<c|d}}|e}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{b<c|d}}"), TemplateParamSeparator(), Text(text="e"), TemplateClose()]
+
+---
+
+name:   invalid_name_in_param_value
+label:  an invalid template in the value of a named parameter
+input:  "{{a|b={{A}, {B}}|c=d}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b"), TemplateParamEquals(), Text(text="{{A}, {B}}"), TemplateParamSeparator(), Text(text="c"), TemplateParamEquals(), Text(text="d"), TemplateClose()]
+
+---
+
+name:   invalid_name_in_param_name
+label:  an invalid template with an equals sign in the name of a parameter
+input:  "{{a|{{b<c=d}}=e|f}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{b<c=d}}"), TemplateParamEquals(), Text(text="e"), TemplateParamSeparator(), Text(text="f"), TemplateClose()]
+
+---
+
+name:   invalid_name_nested
+label:  valid and invalid templates in an invalid one
+input:  "{{a|{{<|{{b|c}}|{{<|d}}}}|e}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{<|"), TemplateOpen(), Text(text="b"), TemplateParamSeparator(), Text(text="c"), TemplateClose(), Text(text="|{{<|d}}}}"), TemplateParamSeparator(), Text(text="e"), TemplateClose()]
+
+---
+
+name:   invalid_name_four_braces
+label:  two invalid templates that start at the same place
+input:  "{{a|{{{{<|b}} |c}}|d}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{{{<|b}} |c}}"), TemplateParamSeparator(), Text(text="d"), TemplateClose()]
+
+---
+
+name:   invalid_name_three_braces
+label:  one brace too many before an invalid template
+input:  "{{a|{{{<|b}}|c}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{{<|b}}"), TemplateParamSeparator(), Text(text="c"), TemplateClose()]
+
+---
+
+name:   invalid_name_with_link
+label:  an invalid template with a link in its name
+input:  "{{a|b{{c{{!}}[[d|e]]{{!}}f}}g|h}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b{{c"), TemplateOpen(), Text(text="!"), TemplateClose(), WikilinkOpen(), Text(text="d"), WikilinkSeparator(), Text(text="e"), WikilinkClose(), TemplateOpen(), Text(text="!"), TemplateClose(), Text(text="f}}g"), TemplateParamSeparator(), Text(text="h"), TemplateClose()]
+
+---
+
+name:   invalid_name_in_address
+label:  an invalid template right after an address
+input:  "{{a|http://b.c/{{<|d}}|e}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), ExternalLinkOpen(brackets=False), Text(text="http://b.c/{{"), ExternalLinkClose(), Text(text="<|d}}"), TemplateParamSeparator(), Text(text="e"), TemplateClose()]
+
+---
+
+name:   invalid_name_no_end
+label:  an invalid template that takes the only end there is
+input:  "{{a|{{<|b}}"
+output: [Text(text="{{a|{{<|b}}")]
 
 ---
 

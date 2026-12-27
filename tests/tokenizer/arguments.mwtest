@@ -61,6 +61,13 @@ output: [ArgumentOpen(), Text(text="foo}b}"), ArgumentSeparator(), Text(text="}a
 
 ---
 
+name:   invalid_template_in_default
+label:  an invalid template keeps its braces in the default of an argument
+input:  "{{{a|{{<|b}}}}}"
+output: [ArgumentOpen(), Text(text="a"), ArgumentSeparator(), Text(text="{{<|b}}"), ArgumentClose()]
+
+---
+
 name:   nested
 label:  an argument nested within another argument
 input:  "{{{{{{foo}}}|{{{bar}}}}}}"
