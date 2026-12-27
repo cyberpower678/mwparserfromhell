@@ -467,6 +467,20 @@ output: [Text(text="junk <></>")]
 
 ---
 
+name:   incomplete_inside_incomplete
+label:  incomplete tags: a quote that opens a value of the inner tag starts an attribute of the outer one
+input:  "<b <b == '"
+output: [Text(text="<b <b == '")]
+
+---
+
+name:   incomplete_inside_incomplete_2
+label:  incomplete tags: the same with another attribute right before the quote
+input:  "<b <b =' = ""
+output: [Text(text="<b <b =' = \"")]
+
+---
+
 name:   backslash_premature_before
 label:  a backslash before a quote before a space
 input:  "<foo attribute="this is\\" quoted">blah</foo>"
