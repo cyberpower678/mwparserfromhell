@@ -6,8 +6,9 @@ Normal usage is rather straightforward (where ``text`` is page text)::
     >>> import mwparserfromhell
     >>> wikicode = mwparserfromhell.parse(text)
 
-``wikicode`` is a :class:`mwparserfromhell.Wikicode <.Wikicode>` object, which
-acts like an ordinary ``str`` object with some extra methods. For example::
+``wikicode`` is a :class:`mwparserfromhell.wikicode.Wikicode <.Wikicode>`
+object, which acts like an ordinary ``str`` object with some extra methods. For
+example::
 
     >>> text = "I has a template! {{foo|bar|baz|eggs=spam}} See it?"
     >>> wikicode = mwparserfromhell.parse(text)

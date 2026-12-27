@@ -47,4 +47,4 @@ Python 3 code (using the API_ and the requests_ library)::
 .. _EarwigBot:            https://github.com/earwig/earwigbot
 .. _Pywikibot:            https://www.mediawiki.org/wiki/Manual:Pywikibot
 .. _API:                  https://www.mediawiki.org/wiki/API:Main_page
-.. _requests:             https://2.python-requests.org
+.. _requests:             https://pypi.org/project/requests/

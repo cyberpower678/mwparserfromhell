@@ -194,7 +194,7 @@ class Tag(Node):
 
     @property
     def invalid(self) -> bool:
-        """Whether the tag starts with a backslash after the opening bracket.
+        """Whether the tag starts with a slash after the opening bracket.
 
         This makes the tag look like a lone close tag. It is technically
         invalid and is only parsable Wikicode when the tag itself is

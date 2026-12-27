@@ -50,8 +50,8 @@ Normal usage is rather straightforward (where ``text`` is page text):
   >>> import mwparserfromhell
   >>> wikicode = mwparserfromhell.parse(text)
 
-``wikicode`` is a ``mwparserfromhell.Wikicode`` object, which acts like an
-ordinary ``str`` object with some extra methods. For example:
+``wikicode`` is a ``mwparserfromhell.wikicode.Wikicode`` object, which acts
+like an ordinary ``str`` object with some extra methods. For example:
 
 .. code-block:: python
 
