@@ -32,7 +32,14 @@ __all__ = ["Text"]
 
 
 class Text(Node):
-    """Represents ordinary, unformatted text with no special properties."""
+    """Represents text, wherever it is in the wikicode.
+
+    A reader does not see all of it. The link ``[[Foo|bar]]`` contains two
+    ``Text`` nodes, ``Foo`` and ``bar``. The names of templates, parameters,
+    tags and attributes are ``Text`` nodes too, and so are URLs and markup that
+    is never closed, like ``[[Foo``. To get the text of a page without its
+    markup, use :meth:`.Wikicode.strip_code`.
+    """
 
     def __init__(self, value: Any):
         super().__init__()
