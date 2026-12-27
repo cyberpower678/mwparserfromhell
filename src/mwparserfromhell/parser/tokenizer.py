@@ -798,7 +798,7 @@ class Tokenizer:
             if not chunk:
                 continue
             if data.context & data.CX_NAME:
-                if chunk in self.MARKERS or chunk.isspace():
+                if chunk in self.MARKERS or chunk == "\\" or chunk.isspace():
                     self._fail_route()  # Tags must start with text, not spaces
                 data.context = data.CX_NOTE_SPACE
             elif chunk.isspace():

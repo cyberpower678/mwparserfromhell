@@ -1407,7 +1407,7 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
             // Any whitespace ends the name, including a newline (also a marker)
             data->context = TAG_ATTR_READY;
             return Tokenizer_handle_tag_space(self, data, chunk);
-        } else if (is_marker(chunk) || Py_UNICODE_ISSPACE(chunk)) {
+        } else if (is_marker(chunk) || chunk == '\\' || Py_UNICODE_ISSPACE(chunk)) {
             // Tags must start with text, not spaces
             Tokenizer_fail_route(self);
             return 0;
