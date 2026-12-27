@@ -692,7 +692,9 @@ class Tokenizer:
         if self._read() != ";":
             self._fail_route()
         if numeric:
-            test = int(this, 16) if hexadecimal else int(this)
+            # A longer number is too large anyway, and int() refuses very long ones
+            digits = this.lstrip("0")[:8] or "0"
+            test = int(digits, 16 if hexadecimal else 10)
             if test < 1 or test > 0x10FFFF:
                 self._fail_route()
         else:
