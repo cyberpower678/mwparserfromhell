@@ -105,6 +105,8 @@ class Tokenizer:
     URISCHEME = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-"
     MAX_DEPTH = 100
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
+    # Spaces of any width end a URL (this leaves out "\n", which is always alone):
+    uri_space = re.compile(r"[\t\v\f\r \xa0\u1680\u2000-\u200a\u202f\u205f\u3000]")
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
 
     def __init__(self):
@@ -499,7 +501,7 @@ class Tokenizer:
         after, ctx = self._read(2), self._context
         return (
             this in (END, "\n", "[", "]", "<", ">", '"')
-            or " " in this
+            or self.uri_space.search(this) is not None
             or this == nxt == "'"
             or (this == "|" and ctx & contexts.TEMPLATE)
             or (this == "=" and ctx & (contexts.TEMPLATE_PARAM_KEY | contexts.HEADING))
@@ -511,13 +513,17 @@ class Tokenizer:
         """Really parse an external link."""
         if brackets:
             self._parse_bracketed_uri_scheme()
-            invalid = ("\n", " ", "]")
+            invalid = ("\n", "]")
             punct = ()
         else:
             self._parse_free_uri_scheme()
-            invalid = ("\n", " ", "[", "]")
+            invalid = ("\n", "[", "]")
             punct = tuple(",;\\.:!?)")
-        if (this := self._read()) is END or this[0] in invalid:
+        if (
+            (this := self._read()) is END
+            or this[0] in invalid
+            or self.uri_space.match(this)
+        ):
             self._fail_route()
         tail = ""
         while True:
@@ -543,30 +549,33 @@ class Tokenizer:
                 if this == "]":
                     return self._pop(), None
                 if self._is_uri_end(this, nxt):
-                    if " " in this:
-                        before, after = this.split(" ", 1)
-                        self._emit_text(before)
-                        self._emit(tokens.ExternalLinkSeparator())
-                        if after:
-                            self._emit_text(after)
+                    before, after = "", ""
+                    if space := self.uri_space.search(this):
+                        before, after = this[: space.start()], this[space.start() :]
                         self._head += 1
+                    if before:
+                        self._emit_text(before)
+                    separator = tokens.ExternalLinkSeparator()
+                    if after.startswith(" "):
+                        after = after[1:]
                     else:
-                        separator = tokens.ExternalLinkSeparator()
                         separator.suppress_space = True
-                        self._emit(separator)
+                    self._emit(separator)
+                    if after:
+                        self._emit_text(after)
                     self._context ^= contexts.EXT_LINK_URI
                     self._context |= contexts.EXT_LINK_TITLE
                     return self._parse(push=False), None
                 self._emit_text(this)
             else:
                 if self._is_uri_end(this, nxt):
-                    if this is not END and " " in this:
-                        before, after = this.split(" ", 1)
+                    if this is not END and (space := self.uri_space.search(this)):
+                        before = this[: space.start()]
                         if before:
                             punct, tail = self._handle_free_link_text(
                                 punct, tail, before
                             )
-                        tail += " " + after
+                        tail += this[space.start() :]
                     else:
                         self._head -= 1
                     return self._pop(), tail
