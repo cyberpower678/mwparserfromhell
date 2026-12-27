@@ -507,6 +507,25 @@ class Tokenizer:
             or (this == nxt == after == "}" and ctx & contexts.ARGUMENT)
         )
 
+    def _parse_ip_address(self):
+        """Parse an IP address in brackets, and return whether there was one.
+
+        No other host can have brackets.
+        """
+        if self._read() != "[":
+            return False
+        length = 1
+        while isinstance(this := self._read(length), str) and all(
+            char in "0123456789abcdefABCDEF.:" for char in this
+        ):
+            length += 1
+        if length == 1 or this != "]":
+            return False
+        for _ in range(length + 1):
+            self._emit_text(self._read())
+            self._head += 1
+        return True
+
     def _really_parse_external_link(self, brackets):
         """Really parse an external link."""
         if brackets:
@@ -517,7 +536,9 @@ class Tokenizer:
             self._parse_free_uri_scheme()
             invalid = ("\n", " ", "[", "]")
             punct = tuple(",;\\.:!?)")
-        if (this := self._read()) is END or this[0] in invalid:
+        if not self._parse_ip_address() and (
+            (this := self._read()) is END or this[0] in invalid
+        ):
             self._fail_route()
         tail = ""
         while True:

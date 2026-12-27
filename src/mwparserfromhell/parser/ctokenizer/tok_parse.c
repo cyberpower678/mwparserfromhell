@@ -687,12 +687,33 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
 }
 
 /*
+    Return the length of the IP address in brackets at the head, or 0 if there is none.
+    No other host can have brackets.
+*/
+static Py_ssize_t
+Tokenizer_read_ip_address(Tokenizer *self)
+{
+    Py_ssize_t length = 1;
+    Py_UCS4 this;
+
+    if (Tokenizer_read(self, 0) != '[') {
+        return 0;
+    }
+    while ((this = Tokenizer_read(self, length)) < 128 &&
+           (Py_ISXDIGIT(this) || this == '.' || this == ':')) {
+        length++;
+    }
+    return length > 1 && this == ']' ? length + 1 : 0;
+}
+
+/*
     Really parse an external link.
 */
 static PyObject *
 Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *extra)
 {
     Py_UCS4 this, next;
+    Py_ssize_t length;
     int parens = 0;
 
     if (brackets ? Tokenizer_parse_bracketed_uri_scheme(self)
@@ -702,12 +723,22 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
     if (BAD_ROUTE) {
         return NULL;
     }
-    this = Tokenizer_read(self, 0);
-    if (!this || this == '\n' || this == ' ' || this == ']') {
-        return Tokenizer_fail_route(self);
-    }
-    if (!brackets && this == '[') {
-        return Tokenizer_fail_route(self);
+    length = Tokenizer_read_ip_address(self);
+    if (length) {
+        for (; length; length--) {
+            if (Tokenizer_emit_char(self, Tokenizer_read(self, 0))) {
+                return NULL;
+            }
+            self->head++;
+        }
+    } else {
+        this = Tokenizer_read(self, 0);
+        if (!this || this == '\n' || this == ' ' || this == ']') {
+            return Tokenizer_fail_route(self);
+        }
+        if (!brackets && this == '[') {
+            return Tokenizer_fail_route(self);
+        }
     }
     while (1) {
         this = Tokenizer_read(self, 0);
