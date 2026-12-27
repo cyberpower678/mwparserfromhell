@@ -38,7 +38,7 @@ __all__ = [
 ]
 
 URI_SCHEMES = {
-    # [wikimedia/mediawiki.git]/includes/DefaultSettings.php @ 5c660de5d0
+    # [wikimedia/mediawiki.git]/includes/MainConfigSchema.php @ a7916a7b1f
     "bitcoin": False,
     "ftp": True,
     "ftps": True,
@@ -51,6 +51,7 @@ URI_SCHEMES = {
     "ircs": True,
     "magnet": False,
     "mailto": False,
+    "matrix": False,
     "mms": True,
     "news": False,
     "nntp": True,
@@ -64,6 +65,7 @@ URI_SCHEMES = {
     "tel": False,
     "telnet": True,
     "urn": False,
+    "wikipedia": True,
     "worldwind": True,
     "xmpp": False,
 }
