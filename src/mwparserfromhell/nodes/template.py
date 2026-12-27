@@ -48,12 +48,22 @@ T = TypeVar("T")
 
 
 class Template(Node):
-    """Represents a template in wikicode, like ``{{foo}}``."""
+    """Represents a template in wikicode, like ``{{foo}}``.
 
-    def __init__(self, name: Any, params: list[Parameter] | None = None):
+    The parameters can be given as a list of :class:`.Parameter` objects, or as a
+    dictionary mapping names to values, which are added as by :meth:`update`.
+    """
+
+    def __init__(
+        self, name: Any, params: list[Parameter] | Mapping[Any, Any] | None = None
+    ):
         super().__init__()
         self.name = name
-        self._params: list[Parameter] = params or []
+        self._params: list[Parameter] = []
+        if isinstance(params, Mapping):
+            self.update(params)
+        elif params:
+            self._params = params
 
     def __str__(self) -> str:
         if self.params:
