@@ -313,6 +313,9 @@ class Template(Node):
             self.remove(name, keep_field=True)
             existing = self.get(name)
             if showkey is not None:
+                if showkey:  # Hidden numbers after this one would change
+                    i = next(i for i, p in enumerate(self.params) if p is existing)
+                    self._fix_dependendent_params(i)
                 existing.showkey = showkey
             if not existing.showkey:
                 self._surface_escape(value, "=")
