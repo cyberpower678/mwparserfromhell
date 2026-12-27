@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Callable, Generator, Mapping
+from copy import copy
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -32,6 +33,7 @@ from typing import (
 
 from ..utils import parse_anything
 from ._base import Node
+from .external_link import ExternalLink
 from .extras import Parameter
 from .html_entity import HTMLEntity
 from .text import Text
@@ -91,18 +93,31 @@ class Template(Node):
             get(param.value)
         write("}}")
 
-    @staticmethod
-    def _surface_escape(code: Wikicode, char: str) -> None:
+    @classmethod
+    def _surface_escape(cls, code: Wikicode, char: str) -> Wikicode:
         """Return *code* with *char* escaped as an HTML entity.
 
         The main use of this is to escape pipes (``|``) or equal signs (``=``)
         in parameter names or values so they are not mistaken for new
-        parameters.
+        parameters. The object itself stays as it is, because it can be in use
+        elsewhere.
         """
-        replacement = str(HTMLEntity(value=ord(char)))
-        for node in code.filter_text(recursive=False):
-            if char in node:
-                code.replace(node, node.replace(char, replacement), False)
+        if char not in code:
+            return code
+        nodes: list[Node] = []
+        for node in code.nodes:
+            if isinstance(node, ExternalLink) and char in node:
+                node = copy(node)  # It can be of a class with more in it
+                node.url = cls._surface_escape(node.url, char)
+                node.title = node.title and cls._surface_escape(node.title, char)
+            elif isinstance(node, Text) and char in node:
+                first, *rest = str(node).split(char)
+                nodes.append(Text(first))
+                for text in rest:
+                    nodes += [HTMLEntity(value=ord(char)), Text(text)]
+                continue
+            nodes.append(node)
+        return parse_anything([node for node in nodes if str(node)])
 
     @staticmethod
     def _select_theory(theories: dict[str, int]) -> str | None:
@@ -277,7 +292,10 @@ class Template(Node):
 
         *name* and *value* can be anything parsable by
         :func:`.utils.parse_anything`; pipes and equal signs are automatically
-        escaped from *value* when appropriate.
+        escaped from *value* when appropriate. This is only done in text and in
+        links. A pipe in formatting, in a tag, or in a table still ends the parameter
+        on the wiki, and all other markup in *value* works as usual. So escape a text
+        first if it comes from somewhere else, like the title of a web page.
 
         If *name* is already a parameter in the template, we'll replace its
         value.
@@ -307,7 +325,7 @@ class Template(Node):
         since MediaWiki doesn't strip whitespace in this case.
         """
         name, value = parse_anything(name), parse_anything(value)
-        self._surface_escape(value, "|")
+        value = self._surface_escape(value, "|")
 
         if self.has(name):
             self.remove(name, keep_field=True)
@@ -315,7 +333,7 @@ class Template(Node):
             if showkey is not None:
                 existing.showkey = showkey
             if not existing.showkey:
-                self._surface_escape(value, "=")
+                value = self._surface_escape(value, "=")
             nodes: list[Node | None] = list(existing.value.nodes)
             if preserve_spacing and existing.showkey:
                 for i in range(2):  # Ignore empty text nodes
@@ -341,7 +359,7 @@ class Template(Node):
             else:
                 showkey = True
         if not showkey:
-            self._surface_escape(value, "=")
+            value = self._surface_escape(value, "=")
 
         if preserve_spacing and showkey:
             before_n, after_n = self._get_spacing_conventions(use_names=True)

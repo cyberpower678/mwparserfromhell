@@ -29,7 +29,7 @@ from difflib import unified_diff
 import pytest
 
 from mwparserfromhell import parse
-from mwparserfromhell.nodes import HTMLEntity, Template, Text
+from mwparserfromhell.nodes import ExternalLink, HTMLEntity, Template, Text
 from mwparserfromhell.nodes.extras import Parameter
 
 from .conftest import assert_wikicode_equal, wrap, wraptext
@@ -196,6 +196,49 @@ def test_get():
     assert node3p1 is node3.get("b")
     assert node3p2 is node3.get("1")
     assert node4p1 is node4.get("b ")
+
+
+@pytest.mark.parametrize(
+    "name, value, expected",
+    [
+        ("1", "http://b.c/?d=e", "{{a|http://b.c/?d&#61;e}}"),
+        ("1", "[http://b?c=d {{e|f=g}}|]", "{{a|[http://b?c&#61;d {{e|f=g}}&#124;]}}"),
+        ("x", "http://b.c/?d=e|f", "{{a|x=http://b.c/?d=e&#124;f}}"),
+        ("x", "|[[b|c]]|=", "{{a|x=&#124;[[b|c]]&#124;=}}"),
+        ("1", "[http://b.c]=", "{{a|[http://b.c]&#61;}}"),
+        # A pipe in formatting or in a tag stays, it can belong to another parameter
+        ("x", "'''b|c''' <b>|</b>", "{{a|x='''b|c''' <b>|</b>}}"),
+    ],
+)
+def test_add_escapes(name, value, expected):
+    """test that a value cannot end its parameter or give it another name"""
+    node = parse("{{a}}").filter_templates()[0]
+    node.add(name, value)
+    assert expected == node
+    reparsed = parse(str(node)).filter_templates()[0]
+    assert [name] == [param.name for param in reparsed.params]
+
+
+def test_add_keeps_given_link():
+    """test that a link that is elsewhere on the page too does not get the escapes"""
+    code = parse("http://a.b/?c=d|e {{f}}")
+    link, node = code.filter_external_links()[0], code.filter_templates()[0]
+    node.add("1", link)
+    assert "http://a.b/?c=d|e {{f|http://a.b/?c&#61;d&#124;e}}" == code
+
+
+def test_add_keeps_class_of_link():
+    """test that a link of an own class still writes its own text after the escapes"""
+
+    class ArchivedLink(ExternalLink):
+        def __str__(self):
+            return super().__str__() + " (archived)"
+
+    node = Template("a")
+    node.add("1", ArchivedLink("http://b.c/?d=e", "f"))
+    node.add("x", ArchivedLink("http://b.c/", "f|g"))
+    link1, link2 = "[http://b.c/?d&#61;e f]", "[http://b.c/ f&#124;g]"
+    assert f"{{{{a|{link1} (archived)|x={link2} (archived)}}}}" == node
 
 
 def test_add():
