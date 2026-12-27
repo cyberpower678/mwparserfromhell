@@ -21,13 +21,14 @@
 
 from __future__ import annotations
 
+import operator
 import weakref
 from typing import Any
 
-from .utils import _SliceNormalizerMixIn, inheritdoc
+from .utils import inheritdoc
 
 
-class ListProxy(_SliceNormalizerMixIn, list):
+class ListProxy(list):
     """Implement the ``list`` interface by getting elements from a parent.
 
     This is created by a :class:`.SmartList` object when slicing. It does not
@@ -43,7 +44,7 @@ class ListProxy(_SliceNormalizerMixIn, list):
         self._sliceinfo = sliceinfo
 
     def __reduce_ex__(self, protocol: Any) -> tuple:
-        return (ListProxy, (self._parent, self._sliceinfo), ())
+        return (ListProxy, (self._parent, list(self._sliceinfo)), ())
 
     def __setstate__(self, state: tuple) -> None:
         self._register()
@@ -94,20 +95,18 @@ class ListProxy(_SliceNormalizerMixIn, list):
 
     def __getitem__(self, key):
         if isinstance(key, slice):
-            key = self._normalize_slice(key, clamp=True)
-            keystart = min(self._start + key.start, self._stop)
-            keystop = min(self._start + key.stop, self._stop)
-            adjusted = slice(keystart, keystop, key.step)
-            return self._parent[adjusted]
+            if key.step not in (None, 1):
+                return type(self._parent)(self._render()[key])
+            return self._parent[self._adjust_slice(key)]
         return self._render()[key]
 
     def __setitem__(self, key, item):
         if isinstance(key, slice):
-            key = self._normalize_slice(key, clamp=True)
-            keystart = min(self._start + key.start, self._stop)
-            keystop = min(self._start + key.stop, self._stop)
-            adjusted = slice(keystart, keystop, key.step)
-            self._parent._set_slice(adjusted, item, self._sliceinfo)
+            if key.step not in (None, 1):  # This can't change the size of the list
+                items = self._render()
+                items[key] = item
+                key, item = slice(None), items
+            self._parent._set_slice(self._adjust_slice(key), item, self._sliceinfo)
         else:
             length = len(self)
             if key < 0:
@@ -118,11 +117,10 @@ class ListProxy(_SliceNormalizerMixIn, list):
 
     def __delitem__(self, key):
         if isinstance(key, slice):
-            key = self._normalize_slice(key, clamp=True)
-            keystart = min(self._start + key.start, self._stop)
-            keystop = min(self._start + key.stop, self._stop)
-            adjusted = slice(keystart, keystop, key.step)
-            del self._parent[adjusted]
+            removed = range(self._start, self._stop)[key]
+            if removed.step < 0:
+                removed = removed[::-1]
+            del self._parent[removed.start : removed.stop : removed.step]
         else:
             length = len(self)
             if key < 0:
@@ -163,7 +161,7 @@ class ListProxy(_SliceNormalizerMixIn, list):
         return type(self._parent)(other * list(self))
 
     def __imul__(self, other):
-        self.extend(list(self) * (other - 1))
+        self[:] = list(self) * other
         return self
 
     @property
@@ -180,8 +178,16 @@ class ListProxy(_SliceNormalizerMixIn, list):
 
     @property
     def _step(self):
-        """The number to increase the index by between items."""
+        """The number to increase the index by between items.
+
+        This is always 1, because a slice with another step is a copy.
+        """
         return self._sliceinfo[2]
+
+    def _adjust_slice(self, key):
+        """Return where *key*, a slice without a step, is in our parent."""
+        start, stop, _step = key.indices(len(self))
+        return slice(self._start + start, self._start + stop)
 
     def _render(self):
         """Return the actual list from the stored start/stop/step."""
@@ -190,6 +196,14 @@ class ListProxy(_SliceNormalizerMixIn, list):
     @inheritdoc
     def append(self, item):
         self.extend([item])
+
+    @inheritdoc
+    def clear(self):
+        del self[:]
+
+    @inheritdoc
+    def copy(self):
+        return self._render()
 
     @inheritdoc
     def count(self, item):
@@ -210,7 +224,7 @@ class ListProxy(_SliceNormalizerMixIn, list):
 
     @inheritdoc
     def insert(self, index, item):
-        index = slice(index, None).indices(len(self))[0]
+        index = operator.index(index)  # None would replace the whole list
         self[index:index] = [item]
 
     @inheritdoc

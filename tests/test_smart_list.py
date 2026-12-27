@@ -24,6 +24,7 @@ Test cases for the SmartList class and its child, ListProxy.
 
 from __future__ import annotations
 
+import copy
 import pickle
 
 import pytest
@@ -206,6 +207,8 @@ def _test_other_magic_methods(builder):
     assert [0, 1, 2, 0, 1, 2, 0, 1, 2] == 3 * list4
     list4 *= 2
     assert [0, 1, 2, 0, 1, 2] == list4
+    list4 *= 0
+    assert [] == list4
 
 
 def _test_list_methods(builder):
@@ -236,6 +239,9 @@ def _test_list_methods(builder):
     list1.insert(-1, 6.5)
     assert [-1, 0, 1, 2, 3, 4, 5, 1, 2, 5, 6, 6.5, 7] == list1
     list1.insert(13, 8)
+    assert [-1, 0, 1, 2, 3, 4, 5, 1, 2, 5, 6, 6.5, 7, 8] == list1
+    with pytest.raises(TypeError):
+        list1.insert(None, 9)
     assert [-1, 0, 1, 2, 3, 4, 5, 1, 2, 5, 6, 6.5, 7, 8] == list1
 
     assert 8 == list1.pop()
@@ -271,6 +277,12 @@ def _test_list_methods(builder):
     list3.sort(key=lambda i: i[1], reverse=True)
     assert [("b", 8), ("a", 5), ("c", 3), ("d", 2)] == list3
 
+    list4 = list1.copy()
+    assert [5, 4, 3, 2, 2, 0] == list4
+    list1.clear()
+    assert [] == list1
+    assert [5, 4, 3, 2, 2, 0] == list4
+
 
 def _dispatch_test_for_children(meth):
     """Run a test method on various different types of children."""
@@ -284,6 +296,8 @@ def test_docs():
     """make sure the methods of SmartList/ListProxy have docstrings"""
     methods = [
         "append",
+        "clear",
+        "copy",
         "count",
         "extend",
         "index",
@@ -350,6 +364,85 @@ def test_child_other_magics():
 def test_child_methods():
     """make sure ListProxy's non-magic methods work, like append()"""
     _dispatch_test_for_children(_test_list_methods)
+
+
+# These are from a test by Yuri Astrakhan
+SLICES = """
+    :  0:0  0:1  0:2  0:3  0:4  0:  1:1  1:2  1:3  1:4  1:  2:  3:  4:
+    -1:  -2:  -3:  -4:  :-1  :-2  :-3  :-4  1:-1  1:-2  1:-3  1:-4
+    -1:-1  -2:-1  -3:-1  -4:-1  -3:-2  -3:-3  -3:-4
+    ::2  0::2  1::2  2::2  3::2  4::2
+    ::-1  0::-1  1::-1  2::-1  3::-1  4::-1
+    ::-2  0::-2  1::-2  2::-2  3::-2  4::-2
+"""
+
+
+def _parse_slice(text):
+    return slice(*[int(part) if part else None for part in text.split(":")])
+
+
+@pytest.mark.parametrize("text", SLICES.split())
+def test_get_slice(text):
+    """a slice should hold what the same slice of an ordinary list holds"""
+    key = _parse_slice(text)
+    expected = [0, 1, 2][key]
+
+    def check(builder):
+        actual = builder([0, 1, 2])[key]
+        assert expected == actual
+        assert expected == list(actual)
+        assert expected[::-1] == list(reversed(actual))
+        assert len(expected) == len(actual)
+
+    check(SmartList)
+    _dispatch_test_for_children(check)
+
+
+@pytest.mark.parametrize("text", SLICES.split())
+def test_set_del_slice(text):
+    """setting and deleting a slice should do what it does to an ordinary list"""
+    key = _parse_slice(text)
+
+    def check(builder):
+        for new in ([], [7], [7, 8], [7, 8, 9]):
+            expected, actual = [0, 1, 2], builder([0, 1, 2])
+            try:
+                expected[key] = new
+            except ValueError:
+                with pytest.raises(ValueError):
+                    actual[key] = new
+            else:
+                actual[key] = new
+            assert expected == actual
+        expected, actual = [0, 1, 2], builder([0, 1, 2])
+        del expected[key]
+        del actual[key]
+        assert expected == actual
+
+    check(SmartList)
+    _dispatch_test_for_children(check)
+
+
+@pytest.mark.parametrize("text", SLICES.split())
+def test_change_slice(text):
+    """adding to a slice should change its parent, unless it is a copy"""
+    key = _parse_slice(text)
+    parent = SmartList([0, 1, 2])
+    child = parent[key]
+    start, stop, step = key.indices(3)
+    rest = parent[max(start, stop) :]
+    child.extend([3, 4])
+    child.insert(0, 5)
+    expected = [5, *[0, 1, 2][key], 3, 4]
+    assert expected == child
+    if step != 1:
+        assert [0, 1, 2] == parent
+        return
+    assert [0, 1, 2][:start] + expected + list(rest) == parent
+    assert [0, 1, 2][max(start, stop) :] == rest
+    del child[:]
+    assert [] == child
+    assert [0, 1, 2][:start] + list(rest) == parent
 
 
 def test_influence():
@@ -492,6 +585,7 @@ def test_influence_siblings():
     assert [] == child2
     child2.append(20)
     assert [0, 1, 20, 4, 5] == parent
+    assert [0, 1, 20] == child1  # Nothing was between the two, so it gets this too
     assert [20] == child2
     assert [4, 5] == child3
 
@@ -521,6 +615,18 @@ def test_influence_overlap():
     assert [2, 3] == child2
     assert [4] == child3
     assert [2, 3, 4] == outer
+
+
+def test_influence_all():
+    """make sure children follow a change of all items at once"""
+    parent, child1, child2, child3, outer = _make_siblings()
+    parent *= 2
+    assert [0, 1] == child1
+    assert [2, 3] == child2
+    assert [4, 5, 0, 1, 2, 3, 4, 5] == child3
+    parent.clear()
+    for child in (child1, child2, child3, outer):
+        assert [] == list(child)
 
 
 def test_influence_detached():
@@ -557,3 +663,15 @@ def test_pickling(protocol: int):
     assert child2._parent is not parent
     assert len(child2._parent._children) == 1
     assert list(child2._parent._children.values())[0][0]() is child2  # noqa
+
+
+def test_copy_sublist():
+    """a copy of a sublist should be a sublist too, without any effect on the first"""
+    parent = SmartList([0, 1, 2, 3, 4, 5])
+    child1 = parent[1:3]
+    child2 = copy.copy(child1)
+    parent.insert(0, 6)
+    child2.append(7)
+    assert [6, 0, 1, 2, 7, 3, 4, 5] == parent
+    assert [1, 2, 7] == child1
+    assert [1, 2, 7] == child2
