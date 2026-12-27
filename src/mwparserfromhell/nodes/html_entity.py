@@ -162,6 +162,7 @@ class HTMLEntity(Node):
         """Return the unicode character represented by the HTML entity."""
         if self.named:
             return chr(htmlentities.name2codepoint[self.value])
-        if self.hexadecimal:
-            return chr(int(self.value, 16))
-        return chr(int(self.value))
+        number = int(self.value, 16 if self.hexadecimal else 10)
+        if 0xD800 <= number <= 0xDFFF:
+            return "\ufffd"  # This is no character, and could not be saved as UTF-8
+        return chr(number)

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pytest
 
+from mwparserfromhell import parse
 from mwparserfromhell.nodes import HTMLEntity
 
 
@@ -61,6 +62,14 @@ def test_strip():
     assert "&#107;" == node2.__strip__(normalize=False)
     assert "é" == node3.__strip__(normalize=True)
     assert "&#xe9;" == node3.__strip__(normalize=False)
+
+
+@pytest.mark.parametrize("number", ["D800", "dfff", "DC12"])
+def test_strip_surrogate(number):
+    """what is no character should not end up in a text that has to be saved"""
+    assert "a\ufffdb" == parse(f"a&#x{number};b").strip_code()
+    assert "\ufffd" == HTMLEntity(int(number, 16), False, False).normalize()
+    assert f"a&#x{number};b" == str(parse(f"a&#x{number};b"))
 
 
 def test_showtree():
