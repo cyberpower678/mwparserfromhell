@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pytest
 
+from mwparserfromhell import parse
 from mwparserfromhell.nodes import HTMLEntity
 
 
@@ -61,6 +62,17 @@ def test_strip():
     assert "&#107;" == node2.__strip__(normalize=False)
     assert "é" == node3.__strip__(normalize=True)
     assert "&#xe9;" == node3.__strip__(normalize=False)
+
+
+def test_strip_long_number():
+    """thousands of zeros should not be too much for int()"""
+    assert "A" == HTMLEntity("0" * 5000 + "65", False, False).normalize()
+    assert "A" == HTMLEntity("0" * 5000 + "41", False, True).normalize()
+    assert "\0" == HTMLEntity("0" * 5000, False, False).normalize()
+    assert "A" == HTMLEntity("0x41").normalize()
+    code = parse("[[&#" + "0" * 5000 + "65;b]]")
+    assert "Ab" == code.strip_code()
+    assert code.filter_wikilinks()[0].title.matches("ab")
 
 
 def test_showtree():
