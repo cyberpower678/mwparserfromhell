@@ -649,6 +649,8 @@ class Tokenizer:
         level = min(current, min(best, 6))
 
         try:  # Try to check for a heading closure after this one
+            if not self._can_recurse():
+                raise BadRoute(self._context)
             after, after_level = self._parse(self._context)
         except BadRoute:
             if level < best:
