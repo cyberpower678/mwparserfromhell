@@ -250,6 +250,27 @@ output: [TemplateOpen(), CommentStart(), Text(text=" comment "), CommentEnd(), T
 
 ---
 
+name:   equals_after_comment_in_template
+label:  an equals sign after a comment in a template, which ends a parameter's name in MediaWiki, and a list after a comment in the value
+input:  "{{foo|\n<!--a-->==bar==\n<!--b-->* baz}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), CommentStart(), Text(text="a"), CommentEnd(), TemplateParamEquals(), Text(text="=bar==\n"), CommentStart(), Text(text="b"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" baz"), TemplateClose()]
+
+---
+
+name:   list_after_comment_in_template
+label:  a list after a comment in a template, and a comment that is not at the start of a line
+input:  "{{foo|\n<!--a-->* bar|<!--b-->* baz}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), CommentStart(), Text(text="a"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" bar"), TemplateParamSeparator(), CommentStart(), Text(text="b"), CommentEnd(), Text(text="* baz"), TemplateClose()]
+
+---
+
+name:   list_after_comment_in_tag
+label:  a list after a comment in a HTML tag
+input:  "<ref>\n<!--a-->* foo</ref>"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\n"), CommentStart(), Text(text="a"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" foo"), TagOpenClose(), Text(text="ref"), TagCloseClose()]
+
+---
+
 name:   tag_in_link_title
 label:  HTML tags are invalid in link titles, even when complete
 input:  "[[foo<i>bar</i>baz]]"

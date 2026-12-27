@@ -454,6 +454,13 @@ output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Tex
 
 ---
 
+name:   dt_dd_after_comment
+label:  a comment before a description term and one inside of it
+input:  "<!--a-->;foo<!--b-->:bar"
+output: [CommentStart(), Text(text="a"), CommentEnd(), TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Text(text="foo"), CommentStart(), Text(text="b"), CommentEnd(), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="bar")]
+
+---
+
 name:   ul_ol_dt_dd_mix
 label:  an assortment of uls, ols, dds, and dts
 input:  ";:#*foo\n:#*;foo\n#*;:foo\n*;:#foo"
@@ -461,10 +468,45 @@ output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Tag
 
 ---
 
+name:   list_after_comment
+label:  comments at the start of a line don't hide a list
+input:  "<!--a-->* foo\n<!--b\n--><!--c-->#: bar"
+output: [CommentStart(), Text(text="a"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" foo\n"), CommentStart(), Text(text="b\n"), CommentEnd(), CommentStart(), Text(text="c"), CommentEnd(), TagOpenOpen(wiki_markup="#"), Text(text="li"), TagCloseSelfclose(), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text=" bar")]
+
+---
+
+name:   no_list_after_text_and_comment
+label:  text before a comment that ends right before something like a list, and a list after only a comment
+input:  "foo<!--a\n-->* bar\n<!--b-->* baz"
+output: [Text(text="foo"), CommentStart(), Text(text="a\n"), CommentEnd(), Text(text="* bar\n"), CommentStart(), Text(text="b"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" baz")]
+
+---
+
+name:   no_list_after_space_and_comment
+label:  a space before or after a comment, so that there is no list, and a list without the space
+input:  " <!--a-->* foo\n<!--b--> * bar\n<!--c-->* baz"
+output: [Text(text=" "), CommentStart(), Text(text="a"), CommentEnd(), Text(text="* foo\n"), CommentStart(), Text(text="b"), CommentEnd(), Text(text=" * bar\n"), CommentStart(), Text(text="c"), CommentEnd(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" baz")]
+
+---
+
 name:   hr_text_before
 label:  text before an otherwise-valid hr
 input:  "foo----"
 output: [Text(text="foo----")]
+
+---
+
+name:   hr_after_comment
+label:  a comment at the start of a line does not hide a horizontal rule
+input:  "<!--a-->----"
+output: [CommentStart(), Text(text="a"), CommentEnd(), TagOpenOpen(wiki_markup="----"), Text(text="hr"), TagCloseSelfclose()]
+
+---
+
+name:   no_hr_after_text_and_comment
+label:  text and a comment before something like a horizontal rule, and a real one after only a comment
+input:  "foo<!--a-->----\n<!--b-->----"
+output: [Text(text="foo"), CommentStart(), Text(text="a"), CommentEnd(), Text(text="----\n"), CommentStart(), Text(text="b"), CommentEnd(), TagOpenOpen(wiki_markup="----"), Text(text="hr"), TagCloseSelfclose()]
 
 ---
 

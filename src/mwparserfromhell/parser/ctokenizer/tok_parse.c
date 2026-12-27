@@ -1218,12 +1218,55 @@ Tokenizer_parse_entity(Tokenizer *self)
 }
 
 /*
+    Return whether nothing but comments is before the head on its line.
+*/
+static int
+Tokenizer_is_line_start(Tokenizer *self)
+{
+    return self->head == 0 || Tokenizer_read_backwards(self, 1) == '\n' ||
+           (self->head == self->comment_end &&
+            self->comment_position == NOTHING_BEFORE);
+}
+
+/*
+    Return what is before the head on its line, except for comments.
+*/
+static int
+Tokenizer_get_line_position(Tokenizer *self)
+{
+#define SKIP_BACKWARDS(condition, skipped)                                             \
+    while (index > 0 && index != self->comment_end) {                                  \
+        last = PyUnicode_READ(self->text.kind, self->text.data, index - 1);            \
+        if (last == '\n' || !(condition)) {                                            \
+            break;                                                                     \
+        }                                                                              \
+        index--;                                                                       \
+        position = skipped;                                                            \
+    }
+
+    Py_ssize_t index = self->head;
+    int position = NOTHING_BEFORE;
+    Py_UCS4 last = 0;
+
+    SKIP_BACKWARDS(Py_UNICODE_ISSPACE(last), SPACES_BEFORE)
+    SKIP_BACKWARDS(last == ':', COLONS_BEFORE)
+    SKIP_BACKWARDS(Py_UNICODE_ISSPACE(last), COLONS_BEFORE)
+    if (index == self->comment_end) {
+        return Py_MIN(position, self->comment_position);
+    }
+    return index == 0 || last == '\n' ? position : OTHER_BEFORE;
+
+#undef SKIP_BACKWARDS
+}
+
+/*
     Parse an HTML comment at the head of the wikicode string.
 */
 static int
 Tokenizer_parse_comment(Tokenizer *self)
 {
     Py_ssize_t reset = self->head + 3;
+    int position = Tokenizer_get_line_position(self);
     PyObject *comment;
     Py_UCS4 this;
 
@@ -1256,6 +1299,8 @@ Tokenizer_parse_comment(Tokenizer *self)
             }
             Py_DECREF(comment);
             self->head += 2;
+            self->comment_end = self->head + 1;
+            self->comment_position = position;
             if (self->topstack->context & LC_FAIL_NEXT) {
                 /* _verify_safe() sets this flag while parsing a template or
                    link when it encounters what might be a comment -- we must
@@ -2835,26 +2880,6 @@ Tokenizer_verify_safe(Tokenizer *self, uint64_t context, Py_UCS4 data)
 }
 
 /*
-    Returns whether the current head has leading whitespace.
-    TODO: treat comments and templates as whitespace, allow fail on non-newline spaces.
-*/
-static int
-Tokenizer_has_leading_whitespace(Tokenizer *self)
-{
-    int offset = 1;
-    Py_UCS4 current_character;
-    while (1) {
-        current_character = Tokenizer_read_backwards(self, offset);
-        if (!current_character || current_character == '\n') {
-            return 1;
-        } else if (!Py_UNICODE_ISSPACE(current_character)) {
-            return 0;
-        }
-        offset++;
-    }
-}
-
-/*
     Parse the wikicode string, using context for when to stop. If push is true,
     we will push a new context, otherwise we won't and context will be ignored.
 */
@@ -2964,7 +2989,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             return Tokenizer_pop(self);
         } else if (this == '=' && !(self->global & GL_HEADING) &&
                    !(this_context & LC_TEMPLATE)) {
-            if (!last || last == '\n') {
+            if (Tokenizer_is_line_start(self)) {
                 if (Tokenizer_parse_heading(self)) {
                     return NULL;
                 }
@@ -3008,14 +3033,13 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             if (temp != Py_None) {
                 return temp;
             }
-        } else if ((!last || last == '\n') &&
-                   (this == '#' || this == '*' || this == ';' || this == ':')) {
+        } else if ((this == '#' || this == '*' || this == ';' || this == ':') &&
+                   Tokenizer_is_line_start(self)) {
             if (Tokenizer_handle_list(self)) {
                 return NULL;
             }
-        } else if ((!last || last == '\n') &&
-                   (this == '-' && this == next && this == Tokenizer_read(self, 2) &&
-                    this == Tokenizer_read(self, 3))) {
+        } else if (this == '-' && this == next && this == Tokenizer_read(self, 2) &&
+                   this == Tokenizer_read(self, 3) && Tokenizer_is_line_start(self)) {
             if (Tokenizer_handle_hr(self)) {
                 return NULL;
             }
@@ -3030,7 +3054,8 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
         }
 
         // Start of table parsing
-        else if (this == '{' && next == '|' && Tokenizer_has_leading_whitespace(self)) {
+        else if (this == '{' && next == '|' &&
+                 Tokenizer_get_line_position(self) >= COLONS_BEFORE) {
             if (Tokenizer_CAN_RECURSE(self)) {
                 if (Tokenizer_parse_table(self)) {
                     return NULL;
@@ -3069,7 +3094,8 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                 if (Tokenizer_emit_char(self, this)) {
                     return NULL;
                 }
-            } else if (Tokenizer_has_leading_whitespace(self)) {
+            } else if ((this == '|' || this == '!') &&
+                       Tokenizer_get_line_position(self) >= SPACES_BEFORE) {
                 if (this == '|' && next == '}') {
                     if (this_context & LC_TABLE_CELL_OPEN) {
                         return Tokenizer_handle_table_cell_end(self, 0);
@@ -3095,15 +3121,13 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                                    self, "|", "td", LC_TABLE_TD_LINE)) {
                         return NULL;
                     }
-                } else if (this == '!') {
+                } else {
                     if (this_context & LC_TABLE_CELL_OPEN) {
                         return Tokenizer_handle_table_cell_end(self, 0);
                     } else if (Tokenizer_handle_table_cell(
                                    self, "!", "th", LC_TABLE_TH_LINE)) {
                         return NULL;
                     }
-                } else if (Tokenizer_emit_char(self, this)) {
-                    return NULL;
                 }
             } else if (Tokenizer_emit_char(self, this)) {
                 return NULL;
