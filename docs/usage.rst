@@ -77,6 +77,80 @@ saving the page!) by calling :func:`str` on it::
     >>> text == code
     True
 
+More examples
+-------------
+
+To get the sections of a page, use :meth:`.get_sections`. A section includes its
+subsections, unless you pass *flat=True*. Changing a section changes the page::
+
+    >>> text = "== History ==\nText.\n=== [[Early history|Early years]] ===\nMore text."
+    >>> code = mwparserfromhell.parse(text)
+    >>> code.get_sections(levels=[2])
+    ['== History ==\nText.\n=== [[Early history|Early years]] ===\nMore text.']
+    >>> code.get_sections(levels=[2], flat=True)
+    ['== History ==\nText.\n']
+    >>> section = code.get_sections(matches="Early")[0]
+    >>> section.append(" {{citation needed}}")
+    >>> print(code)
+    == History ==
+    Text.
+    === [[Early history|Early years]] ===
+    More text. {{citation needed}}
+
+To get the text of a page without its markup, use :meth:`.strip_code`.
+Templates are left out, unless you pass *keep_template_params=True* to keep the
+values of their parameters. Links to categories and images are treated like all
+others, which leaves text like ``Category:Foo`` or ``thumb|Caption``::
+
+    >>> text = "'''Foo''' is a [[village]] {{convert|5|km}} from [[Bar (town)|Bar]]."
+    >>> code = mwparserfromhell.parse(text)
+    >>> code.strip_code()
+    'Foo is a village  from Bar.'
+    >>> code.strip_code(keep_template_params=True)
+    'Foo is a village 5 km from Bar.'
+
+There is a filter method for every type of node, such as links, tags and
+comments::
+
+    >>> text = "[[Foo|bar]] [https://example.org Site] <ref name=a>Baz</ref> <!--old-->"
+    >>> code = mwparserfromhell.parse(text)
+    >>> link = code.filter_wikilinks()[0]
+    >>> link.title, link.text
+    ('Foo', 'bar')
+    >>> link = code.filter_external_links()[0]
+    >>> link.url, link.title
+    ('https://example.org', 'Site')
+    >>> ref = code.filter_tags(matches=lambda node: node.tag == "ref")[0]
+    >>> ref.contents, ref.get("name").value
+    ('Baz', 'a')
+    >>> code.filter_comments()
+    ['<!--old-->']
+
+When you replace several nodes, start with the inner ones. They are no longer
+in the page once the node around them was replaced::
+
+    >>> code = mwparserfromhell.parse("{{big|a {{big|b}}}} {{other}}")
+    >>> templates = code.filter_templates(matches=lambda node: node.name.matches("big"))
+    >>> for template in reversed(templates):
+    ...     code.replace(template, f"<big>{template.get(1).value}</big>")
+    ...
+    >>> print(code)
+    <big>a <big>b</big></big> {{other}}
+
+A loop over a :class:`.Wikicode` object gives characters, as with any ``str``.
+Its nodes are in :attr:`~.Wikicode.nodes`, and :meth:`.get_tree` shows how
+everything was parsed::
+
+    >>> code = mwparserfromhell.parse("{{foo|bar}}baz")
+    >>> code.nodes
+    ['{{foo|bar}}', 'baz']
+    >>> print(code.get_tree())
+    {{
+          foo
+        | 1
+        = bar
+    }}
+    baz
 
 For more tips, check out :class:`Wikicode's full method list <.Wikicode>` and
 the :mod:`list of Nodes <.nodes>`.

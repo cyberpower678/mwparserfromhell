@@ -130,6 +130,9 @@ saving the page!) by calling ``str()`` on it:
   >>> text == code
   True
 
+There are more examples in the documentation on ReadTheDocs_, such as for
+sections and links.
+
 Limitations
 -----------
 
