@@ -1393,13 +1393,42 @@ Tokenizer_handle_tag_text(Tokenizer *self, Py_UCS4 text)
 }
 
 /*
+    Return whether the head is at the slash of something like <br/ >, or -1 if there was
+    an error.
+*/
+static int
+Tokenizer_is_end_of_single_tag(Tokenizer *self)
+{
+    Py_ssize_t delta = 1;
+    PyObject *name;
+    int single_only;
+
+    if (Tokenizer_read(self, 0) != '/') {
+        return 0;
+    }
+    while (Py_UNICODE_ISSPACE(Tokenizer_read(self, delta))) {
+        delta++;
+    }
+    if (Tokenizer_read(self, delta) != '>') {
+        return 0;
+    }
+    name = Textbuffer_render(self->topstack->textbuffer);
+    if (!name) {
+        return -1;
+    }
+    single_only = is_single_only(name);
+    Py_DECREF(name);
+    return single_only;
+}
+
+/*
     Handle all sorts of text data inside of an HTML open tag.
 */
 static int
 Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
 {
     PyObject *trash;
-    int first_time, escaped;
+    int first_time, escaped, at_end;
 
     if (data->context & TAG_NAME) {
         first_time = !(data->context & TAG_NOTE_SPACE);
@@ -1408,9 +1437,20 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
             data->context = TAG_ATTR_READY;
             return Tokenizer_handle_tag_space(self, data, chunk);
         } else if (is_marker(chunk) || Py_UNICODE_ISSPACE(chunk)) {
-            // Tags must start with text, not spaces
-            Tokenizer_fail_route(self);
-            return 0;
+            at_end = Tokenizer_is_end_of_single_tag(self);
+            if (at_end < 0) {
+                return -1;
+            }
+            if (!at_end) {
+                // Tags must start with text, not spaces
+                Tokenizer_fail_route(self);
+                return 0;
+            }
+            // Without a space before it, the slash is an attribute too
+            data->context = TAG_ATTR_NAME;
+            if (Tokenizer_push(self, LC_TAG_ATTR)) {
+                return -1;
+            }
         } else if (first_time) {
             data->context |= TAG_NOTE_SPACE;
         }
