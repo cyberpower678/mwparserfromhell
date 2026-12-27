@@ -328,13 +328,12 @@ class Template(Node):
 
         if showkey is None:
             if Parameter.can_hide_key(name):
-                int_name = int(str(name))
                 int_keys = set()
                 for param in self.params:
                     if not param.showkey:
                         int_keys.add(int(str(param.name)))
                 expected = min(set(range(1, len(int_keys) + 2)) - int_keys)
-                if expected == int_name:
+                if str(expected) == name.strip():
                     showkey = False
                 else:
                     showkey = True

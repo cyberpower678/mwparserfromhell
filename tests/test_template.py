@@ -422,6 +422,13 @@ def test_update():
     assert "{{a\n|b =f|d = e}}" == node3
 
 
+def test_add_long_number():
+    """test that a name can have more digits than int() accepts"""
+    node = parse("{{a|b}}").filter_templates()[0]
+    node.add("9" * 5000, "c")
+    assert "{{a|b|" + "9" * 5000 + "=c}}" == node
+
+
 def test_remove():
     """test Template.remove()"""
     node1 = Template(wraptext("foobar"))
