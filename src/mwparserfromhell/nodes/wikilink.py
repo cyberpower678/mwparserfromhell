@@ -52,8 +52,8 @@ class Wikilink(Node):
 
     def __strip__(self, **kwargs: Any) -> str | None:
         if self.text is not None:
-            return self.text.strip_code(**kwargs)
-        return self.title.strip_code(**kwargs)
+            return self.text._strip_nodes(**kwargs)
+        return self.title._strip_nodes(**kwargs)
 
     def __showtree__(
         self,

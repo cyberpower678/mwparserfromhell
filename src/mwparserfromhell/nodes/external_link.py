@@ -65,9 +65,9 @@ class ExternalLink(Node):
     def __strip__(self, **kwargs: Any) -> str | None:
         if self.brackets:
             if self.title:
-                return self.title.strip_code(**kwargs)
+                return self.title._strip_nodes(**kwargs)
             return None
-        return self.url.strip_code(**kwargs)
+        return self.url._strip_nodes(**kwargs)
 
     def __showtree__(
         self,
