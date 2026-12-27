@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import sysconfig
@@ -235,6 +236,32 @@ def test_ctokenizer_can_be_handed_to_another_thread():
     worker.join()
     assert results == [expected]
     assert tokenizer.tokenize(text) == expected
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.skipif(
+    not hasattr(signal, "setitimer"), reason="requires a timer that sends a signal"
+)
+def test_interrupt_in_long_tag():
+    """a signal must stop the tokenizer inside of a tag, and not only after it"""
+    assert CTokenizer is not None
+    signals = []
+
+    def interrupt(*_):
+        signals.append(True)
+        # The first ones could also come right before or after the call
+        if len(signals) == 5:
+            raise TimeoutError
+
+    text = '<b a="' + ";" * 10_000_000 + '"/>'
+    handler = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.002, 0.002)
+        with pytest.raises(TimeoutError):
+            CTokenizer().tokenize(text)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
