@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from collections.abc import Callable, Generator, Mapping
 from typing import (
@@ -132,9 +131,8 @@ class Template(Node):
         if sval.isspace():
             before, after = "", sval
         else:
-            match = re.search(r"^(\s*).*?(\s*)$", sval, re.DOTALL)
-            assert match, sval
-            before, after = match.group(1), match.group(2)
+            before = sval[: len(sval) - len(sval.lstrip())]
+            after = sval[len(sval.rstrip()) :]
         value.nodes = [Text(before), Text(after)]
 
     def _get_spacing_conventions(
@@ -155,9 +153,9 @@ class Template(Node):
                 component = str(param.name)
             else:
                 component = str(param.value)
-            match = re.search(r"^(\s*).*?(\s*)$", component, re.DOTALL)
-            assert match, component
-            before, after = match.group(1), match.group(2)
+            content = component.lstrip()
+            before = component[: len(component) - len(content)]
+            after = content[len(content.rstrip()) :]
             if not use_names and component.isspace() and "\n" in before:
                 # If the value is empty, we expect newlines in the whitespace
                 # to be after the content, not before it:

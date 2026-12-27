@@ -24,6 +24,7 @@ Test cases for the Template node.
 
 from __future__ import annotations
 
+import time
 from difflib import unified_diff
 
 import pytest
@@ -405,6 +406,16 @@ def test_add():
     assert "{{a|b=hello  \n}}" == node42
     assert "{{a|b=c|d=e|new_param=value|f=g}}" == node43
     assert "{{a|b=c|d=e|f=g|new_param=value}}" == node44
+
+
+def test_value_with_many_spaces():
+    """test that the end of many spaces is not looked for from each of them"""
+    node = parse("{{a|b=c" + " " * 50000 + "d}}").filter_templates()[0]
+    begin = time.process_time()
+    node.add("e", "f")
+    node.add("b", "x")
+    assert "{{a|b=x|e=f}}" == node
+    assert time.process_time() - begin < 5  # Less than 0.001 without the regex
 
 
 def test_update():
