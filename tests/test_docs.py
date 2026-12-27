@@ -24,7 +24,11 @@ Integration test cases for mwparserfromhell's documentation.
 
 from __future__ import annotations
 
+import doctest
 from io import StringIO
+from pathlib import Path
+
+import pytest
 
 import mwparserfromhell
 
@@ -90,3 +94,15 @@ def test_readme_4():
     res = "{{cleanup|date=July 2012}} '''Foo''' is a [[bar]]. {{bar-stub}}"
     assert_print(text, res)
     assert text == code
+
+
+@pytest.mark.parametrize("name", ["README.rst", "docs/usage.rst"])
+def test_examples(name):
+    """test all examples in a file of the documentation"""
+    path = Path(__file__).parents[1] / name
+    # The first example parses a "text" that is not shown.
+    results = doctest.testfile(
+        str(path), module_relative=False, globs={"text": ""}, encoding="utf-8"
+    )
+    assert results.attempted > 0
+    assert results.failed == 0

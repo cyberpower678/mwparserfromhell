@@ -111,6 +111,7 @@ whitespace:
   ...     if template.name.matches("Cleanup") and not template.has("date"):
   ...         template.add("date", "July 2012")
   ...
+  'date=July 2012'
   >>> print(code)
   {{cleanup|date=July 2012}} '''Foo''' is a [[bar]]. {{uncategorized}}
   >>> code.replace("{{uncategorized}}", "{{bar-stub}}")
