@@ -5,6 +5,20 @@ output: [HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd()]
 
 ---
 
+name:   named_longest
+label:  the longest name of an HTML entity that the library knows
+input:  "&thetasym;"
+output: [HTMLEntityStart(), Text(text="thetasym"), HTMLEntityEnd()]
+
+---
+
+name:   numeric_longest
+label:  an HTML entity with many zeros before one with a number of eight digits, which is too large
+input:  "&#x00000000000041;&#x10000000;"
+output: [HTMLEntityStart(), HTMLEntityNumeric(), HTMLEntityHex(char="x"), Text(text="00000000000041"), HTMLEntityEnd(), Text(text="&#x10000000;")]
+
+---
+
 name:   numeric_decimal
 label:  a basic decimal HTML entity
 input:  "&#107;"
