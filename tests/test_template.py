@@ -24,6 +24,7 @@ Test cases for the Template node.
 
 from __future__ import annotations
 
+import time
 from difflib import unified_diff
 
 import pytest
@@ -827,6 +828,87 @@ def test_change_value_to_one_with_brace_at_end():
     node.add("b", "{x}")
     node.add("d", "{y}")
     assert "{{a|b={x}|d={y} }}" == node
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("{{a |b=c |d=e}}", "{{a |b=c}}"),
+        ("{{a|b=c|d=e }}", "{{a|b=c }}"),
+        ("{{a\n| b = c\n| d = e}}", "{{a\n| b = c}}"),
+        ("{{a|\n b = c |\n d = e\n}}", "{{a|\n b = c\n}}"),
+        ("{{a |b= |d=e}}", "{{a |b=}}"),
+        # A brace would close the template, and the line of a heading would hide its end
+        ("{{a|b={c}|d=e}}", "{{a|b={c} }}"),
+        ("{{a |b={c} |d=e}}", "{{a |b={c} }}"),
+        ("{{a |b=\n== c ==\n|d=e}}", "{{a |b=\n== c ==\n}}"),
+        # The whitespace is a part of the value
+        ("{{a|b |d=e}}", "{{a|b }}"),
+        ("{{a|b\n|d=e}}", "{{a|b\n}}"),
+        ("{{a|d=e }}", "{{a}}"),
+    ],
+)
+def test_remove_last(text, expected):
+    """test that the closing braces keep the whitespace in front of them"""
+    node1, node2 = (parse(text).filter_templates()[0] for _ in range(2))
+    node1.remove("d")
+    node2.remove(node2.params[-1])
+    assert expected == node1
+    assert expected == node2
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("{{a\n| b = c\n|}}", "{{a\n| b = c\n}}"),
+        ("{{a\n| b = c\n| }}", "{{a\n| b = c\n}}"),
+        ("{{a\n| b = c |\n}}", "{{a\n| b = c\n}}"),
+        ("{{a |b=c |}}", "{{a |b=c}}"),
+    ],
+)
+def test_remove_empty_last(text, expected):
+    """test that the braces keep their line if there is only a pipe in front of them"""
+    node = parse(text).filter_templates()[0]
+    node.remove("1")
+    assert expected == node
+
+
+@pytest.mark.parametrize(
+    "text", ["{{a |b=c |d=e}}", "{{a|b=c|d=e }}", "{{a\n| b  = c\n| de = f\n}}"]
+)
+def test_remove_after_add(text):
+    """test that nothing is left of a parameter that is added and removed again"""
+    node = parse(text).filter_templates()[0]
+    node.add("new", "x")
+    node.remove("new")
+    assert text == node
+
+
+@pytest.mark.parametrize(
+    "text, changed, blanked",
+    [
+        ("{{a|b=1|b=2 }}", "{{a|b=x }}", "{{a|b= }}"),
+        ("{{a |b=1 |b=2}}", "{{a |b=x}}", "{{a |b=}}"),
+        ("{{a\n| b = 1\n| b = 2}}", "{{a\n| b = x}}", "{{a\n| b = }}"),
+        ("{{a|b=1|c=d|b= 2\n}}", "{{a|b=x|c=d\n}}", "{{a|b=|c=d\n}}"),
+    ],
+)
+def test_param_twice(text, changed, blanked):
+    """test that only one is left if the last parameter is there for the second time"""
+    node1, node2 = (parse(text).filter_templates()[0] for _ in range(2))
+    node1.add("b", "x")
+    assert changed == node1
+    node2.remove("b", keep_field=True)
+    assert blanked == node2
+
+
+def test_param_many_times():
+    """test that thousands of parameters with the same name are looked for only once"""
+    node = parse("{{a" + "|1=b" * 20000 + "|c}}").filter_templates()[0]
+    begin = time.process_time()
+    node.add("1", "d")
+    assert "{{a|d}}" == node
+    assert time.process_time() - begin < 5  # Less than 0.1 if each is looked at once
 
 
 def test_formatting():
