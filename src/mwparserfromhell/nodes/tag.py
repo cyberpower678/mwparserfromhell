@@ -54,11 +54,12 @@ class Tag(Node):
         super().__init__()
         self._attrs: list[Attribute]
         self._closing_wiki_markup: str | None
+        self._wiki_markup: str | None
 
         self.tag = tag
         self.contents = contents
         self._attrs = attrs if attrs else []
-        self._closing_wiki_markup = None
+        self._closing_wiki_markup = self._wiki_markup = None
         self.wiki_markup = wiki_markup
         self.self_closing = self_closing
         self.invalid = invalid
@@ -143,7 +144,10 @@ class Tag(Node):
 
     @property
     def tag(self) -> Wikicode:
-        """The tag itself, as a :class:`.Wikicode` object."""
+        """The tag itself, as a :class:`.Wikicode` object.
+
+        Setting this also sets :attr:`closing_tag`.
+        """
         return self._tag
 
     @tag.setter
@@ -173,14 +177,15 @@ class Tag(Node):
 
         If set to a value, this will be displayed instead of the brackets.
         For example, set to ``''`` to replace ``<i>`` or ``----`` to replace
-        ``<hr>``.
+        ``<hr>``. This also sets :attr:`closing_wiki_markup` if that was the same.
         """
         return self._wiki_markup
 
     @wiki_markup.setter
     def wiki_markup(self, value: str | None) -> None:
+        was_same = self._closing_wiki_markup == self._wiki_markup
         self._wiki_markup = str(value) if value else None
-        if not value or not self.closing_wiki_markup:
+        if not value or was_same:
             self._closing_wiki_markup = self._wiki_markup
 
     @property
@@ -267,10 +272,10 @@ class Tag(Node):
 
         If set to a value, this will be displayed instead of the close tag
         brackets. If the tag is :attr:`self_closing`, this is not displayed.
-        If :attr:`wiki_markup` is set and this has not been set, this is set
-        to the value of :attr:`wiki_markup`. If this has been set and
-        :attr:`wiki_markup` is set to a ``False`` value, this is set to
-        ``None``.
+        If :attr:`wiki_markup` is set and both were the same, as in ``''foo''``,
+        this is set to the same value. If they were different, as in a table or a
+        cell of it, this stays as it is. If :attr:`wiki_markup` is set to a
+        ``False`` value, this is set to ``None``.
         """
         return self._closing_wiki_markup
 

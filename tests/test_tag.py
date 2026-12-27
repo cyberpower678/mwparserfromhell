@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pytest
 
+from mwparserfromhell import parse
 from mwparserfromhell.nodes import Tag, Template, Text
 from mwparserfromhell.nodes.extras import Attribute
 
@@ -211,6 +212,32 @@ def test_wiki_markup():
     node.wiki_markup = None
     assert node.wiki_markup is None
     assert "<i>italic text</i>" == node
+
+
+@pytest.mark.parametrize(
+    "text, tag, markup, expected",
+    [
+        # Both halves are the same
+        ("''a''", "i", "'''", "'''a'''"),
+        ("'''a'''", "b", "''", "''a''"),
+        ("<i>a</i>", "i", "''", "''a''"),
+        ("''a''", "i", None, "<i>a</i>"),
+        # The closing half is different, or there is none
+        ("{|\n|a\n|b\n|}", "td", "!", "{|\n!a\n|b\n|}"),
+        ("{|\n|a||b\n|}", "td", "|", "{|\n|a||b\n|}"),
+        ("{|\n!a!!b\n|}", "th", "|", "{|\n|a!!b\n|}"),
+        ("{|\n|-\n|a\n|}", "tr", "|----", "{|\n|----\n|a\n|}"),
+        ("{|\n|a\n|}", "table", "{|", "{|\n|a\n|}"),
+        ("{|\n|a\n|}", "td", None, "{|\n<td>a\n</td>|}"),
+        ("* a", "li", "#", "# a"),
+        ("----", "hr", "-----", "-----"),
+    ],
+)
+def test_set_wiki_markup(text, tag, markup, expected):
+    """test that the closing markup only follows the opening one if both were equal"""
+    code = parse(text)
+    code.filter_tags(matches=lambda node: node.tag == tag)[0].wiki_markup = markup
+    assert expected == code
 
 
 def test_self_closing():
