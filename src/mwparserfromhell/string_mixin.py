@@ -26,7 +26,8 @@ interface for the ``str`` type in a dynamic manner.
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from copy import deepcopy
 from typing import Any, SupportsIndex
 
 __all__ = ["StringMixIn"]
@@ -65,6 +66,26 @@ class StringMixIn:
 
     def __repr__(self) -> str:
         return repr(str(self))
+
+    @property
+    def __deepcopy__(self) -> Callable[[dict[int, Any]], Any] | None:
+        # This is only for the classes of the library. Other subclasses may have slots
+        # or a __getstate__(), and get the usual copy, as if this property was missing
+        if type(self).__module__.startswith(f"{__package__}."):
+            return self._deepcopy
+        return None
+
+    def _deepcopy(self, memo: dict[int, Any]) -> Any:
+        """Return a copy, for :func:`copy.deepcopy`, with fewer calls than usual.
+
+        Otherwise, copying a hundred nested tags or links would hit Python's
+        recursion limit.
+        """
+        copied = type(self).__new__(type(self))
+        memo[id(self)] = copied
+        for name, value in vars(self).copy().items():
+            setattr(copied, name, deepcopy(value, memo))
+        return copied
 
     def __lt__(self, other: str | StringMixIn) -> bool:
         return str(self) < other
