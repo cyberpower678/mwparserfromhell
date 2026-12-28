@@ -1549,7 +1549,12 @@ class Tokenizer:
                     self._handle_tag_open_close()
                 else:
                     self._handle_invalid_tag_start()
-            elif this == "<" and not self._context & contexts.TAG_CLOSE:
+            elif (
+                this == "<"
+                and not self._context & contexts.TAG_CLOSE
+                and isinstance(nxt, str)
+                and re.match(r"[a-zA-Z\x80-\U0010ffff]", nxt)
+            ):
                 if self._can_recurse():
                     self._parse_tag()
                 else:

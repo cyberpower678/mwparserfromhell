@@ -3081,7 +3081,8 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                                            : Tokenizer_handle_invalid_tag_start(self)) {
                 return NULL;
             }
-        } else if (this == '<' && !(this_context & LC_TAG_CLOSE)) {
+        } else if (this == '<' && !(this_context & LC_TAG_CLOSE) &&
+                   (next >= 128 || Py_ISALPHA(next))) {
             if (Tokenizer_CAN_RECURSE(self)) {
                 if (Tokenizer_parse_tag(self)) {
                     return NULL;
