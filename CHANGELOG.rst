@@ -6,10 +6,195 @@ v0.7.4
 
 Unreleased
 
+Existing code can notice some of these changes:
+
+- Italics and bold end with their line. If ``''`` or ``'''`` has no partner on
+  it, it is text, which ``strip_code()`` keeps.
+- A comment without an end is a ``Comment`` that holds the rest of the page.
+  Nothing in it is found, and to remove it is to remove all of that.
+- Tags like ``<li>`` and ``<td>`` without an end tag are ``Tag`` nodes, and what
+  follows them is not in their contents.
+- The title of an external link can start with a space of another kind, like
+  the wide one (U+3000), because the URL ends there now.
+- The first argument of a parser function is read like the others, so
+  ``{{#if:http://example.com|a}}`` has an external link in it.
+- ``strip_code()`` keeps line ends inside of tags, links, and table cells, so
+  cells on lines of their own are not stuck together any more.
+- ``Template.add()`` and ``update()`` space and line up a new parameter like the
+  others, which can also change the whitespace at the end of the one before it.
+  ``remove()`` keeps the whitespace before the closing braces if it takes the
+  last parameter.
+- ``Template.add()`` copies the list of nodes of its value. What is appended to a
+  ``Wikicode`` object after it was given to ``add()`` is not in the template.
+- A loop over ``ifilter()`` does not visit what it adds next to the current node
+  any more, also inside of other nodes and with ``recursive=False``. One that
+  replaces the first match in a text, and counts on meeting the rest of the text
+  again, now changes only this first match.
+- ``Wikicode.insert()`` and ``Template.update()`` with ``after`` keep the order
+  of what they are given. Code that turns it around itself is wrong now.
+- ``replace()``, ``insert_before()``, and ``insert_after()`` take the same values
+  for a part of a node as for a whole one, so ``None`` writes nothing there, and
+  a ``float`` raises a ``ValueError``.
+- ``Template.add()`` shows the number of a new parameter if hiding it would swap
+  it with another one: ``add("2", "c", before="1")`` makes ``{{a|2=c|b}}`` of
+  ``{{a|b}}`` instead of ``{{a|c|b}}``. ``showkey=False`` still hides it.
+- ``Template.add()`` raises a ``ValueError`` if ``before`` or ``after`` is an
+  empty string, and ``Wikicode.insert()`` a ``TypeError`` for ``None``.
+
+All changes:
+
 - Fix C tokenizer rejecting tags with a newline after the name. (#379)
 - Fix the pure-Python tokenizer treating some trailing punctuation as part of
   free external links. (#378)
 - Fix C tokenizer allowing double quotes in tag names, like ``<ref"/>``. (#381)
+- Fix C tokenizer reading past a buffer for HTML entities with eight letters or
+  digits. It treated ``&thetasym;`` as an entity or as text at random, and could
+  write other characters into numbers.
+- Fix a line with very many equals signs overflowing the stack, which crashed the
+  process with the C tokenizer.
+- Fix crashes and wrong results when the C tokenizer runs out of memory. After
+  any error it can be used again.
+- Fix the pure-Python tokenizer raising a ``ValueError`` for HTML entities with
+  thousands of digits.
+- Speed up parsing HTML entities with very many zeros.
+- Fix ``strip_code()`` and ``matches()`` raising a ``ValueError`` for HTML entities
+  with thousands of zeros, and ``strip_code()`` returning characters for entities
+  like ``&#xD800;`` that cannot be saved as UTF-8.
+- Fix signals such as Ctrl-C not stopping the C tokenizer inside of tags.
+- Speed up ``Template.add()`` and ``remove()`` with ``keep_field=True`` if a value has
+  very many spaces in it.
+- Fix the pure-Python tokenizer raising a ``ParserError`` for some unfinished
+  tags.
+- Fix pages with a thousand or more braces in a row raising a ``RecursionError``
+  when they are parsed or turned back into text, and the C tokenizer reading more
+  than 255 of them in another way than the pure-Python one.
+- Fix ``Wikicode.get_sections()`` returning only the first section when ``levels`` is a generator. (#383)
+- Fix ifilter/filter skipping the next sibling when a matched node is removed
+  during iteration, for nested nodes and with ``recursive=False``. (#241)
+- Fix editing a section from ``Wikicode.get_sections()`` causing the sections next
+  to it to gain or lose nodes, which could corrupt the page in later edits. (#384)
+- Fix ``Template.add()`` swapping the numbers of parameters when a new one is put
+  before others with hidden keys. (#385)
+- Fix ``Template.add()`` ignoring ``before`` and ``after`` when the parameter has an empty value. (#382)
+- Fix slices of a list of nodes that go past its ends, like ``code.nodes[0:2]``
+  for a single node, and ``copy()`` and ``clear()`` of a slice. A slice with a
+  step is a copy now. (#226, #227)
+- Fix ``Wikicode.insert()`` turning several nodes around at a negative index or
+  one past the end, and ``Wikicode.append()`` never ending when a page or its
+  last section is appended to the page.
+- Fix ``replace``, ``insert_before``, and ``insert_after`` writing the Python
+  text of a value, like ``None`` or a list, when only a part of a node is
+  replaced. Values that cannot be parsed raise a ``ValueError`` there too.
+- Fix ``Wikicode.matches()`` not matching a name with its own text if it starts
+  with ``#``, ``:``, ``*``, or ``;``, like ``#invoke:Foo``. (#231, #287)
+- Fix ``Wikicode.strip_code()`` joining words that only a line end separates,
+  like the cells of a table.
+- Fix ``Template.add()`` putting a parameter next to the first one with the
+  same text instead of the one given as ``before`` or ``after``.
+- Space and line up a new parameter from ``Template.add()`` like the others,
+  and keep the whitespace before the closing braces there. Whitespace that a name
+  or value has itself is used instead of being added to. (#155)
+- Accept a mapping of names to values as ``params`` of ``Template()``. (#319)
+- Fix ``Template.update()`` adding parameters in reverse order with ``after``.
+- Fix setting ``Tag.wiki_markup`` changing only one half of bold and italics,
+  and adding markup after table cells and rows.
+- Fix the first attribute of a table cell or caption being added without the
+  pipe after it. (#215)
+- Fix ``copy.deepcopy()`` raising a ``RecursionError`` for deeply nested
+  wikicode, and make it faster. (#317)
+- Fix ``Template.has()``, ``get()``, ``add()``, and ``remove()`` not finding a
+  parameter with a comment in its name.
+- Fix ``Template.add()`` losing a value that is in the template already, like
+  the changed value of the same parameter.
+- Fix ``Template.add()`` not escaping pipes and equal signs in external links,
+  which ended the parameter or gave it another name.
+- Fix ``Template.add()`` with ``showkey=True`` changing the numbers of the
+  parameters after it.
+- Keep the whitespace before the closing braces when ``Template.remove()``
+  takes the last parameter.
+- Fix the pure-Python tokenizer adding empty ``Text`` nodes to external links.
+- Document how to work with tables. (#93)
+- Add more examples to the documentation, such as for sections, links, tags,
+  and text without markup. (#298, #300, #366)
+- Say in the documentation of ``Text`` what the parser reads as text. (#346)
+- Correct the documentation of ``strip_code()``, ``get_sections()``,
+  ``Template.add()``, and ``ifilter()``, and explain ``matches``, copying a
+  page, and punctuation at the end of a URL in a template. (#52, #241, #293,
+  #317, #333)
+- Give the class ``Wikicode`` its real name in the documentation.
+- Run the examples of the README and the usage page as tests.
+- Fix a compiled regex raising a ``ValueError`` as ``matches`` of the
+  ``filter`` methods and of ``get_sections()``.
+- Show the key of a value in ``Template.add()`` if a tag in it has an equal
+  sign, which gave the parameter another name.
+- Fix ``Tag.add()`` and setting ``Attribute.value`` writing a value that ends at a
+  quotation mark inside of it. The other kind of quotes is used now.
+- Fix ``Template.add()`` raising a ``ValueError`` for a new parameter whose name is
+  a number with thousands of digits.
+- Speed up parsing, the ``filter`` methods, finding what to replace or remove, and
+  getting a node of a section by its index. The ``filter`` methods can also
+  search trees that are nested deeper than Python's recursion limit.
+- Fix ``replace`` and the methods like it finding a string across the end and the
+  start of a list of nodes, or raising an ``IndexError`` for a string of
+  several nodes.
+- Fix ``replace`` and the methods like it not finding a node without text inside of
+  a value without text.
+- Fix a crash if ``__init__()`` of a C tokenizer is called while it works.
+- Fix C tokenizer dropping everything after a NUL character. (#355, #367)
+- Add the URI schemes ``matrix:`` and ``wikipedia://``. (#201)
+- Fix external links being made from a URI scheme without a host, like
+  ``http://.`` or ``[http://"a" b]``. (#196)
+- Fix parsing of external links with an IP address in brackets, like
+  ``http://[2001:db8::1]/``. (#203)
+- Fix C tokenizer losing italics after a closing tag with a ``<`` in it.
+- Fix tags with a backslash in the name, like ``<b\>``, being parsed as tags.
+- Speed up the C tokenizer on pages with many unfinished end tags in tags like
+  ``<nowiki>``.
+- Fix something like ``<1%`` being tried as a tag, which could hide templates after
+  it and leave the quotes in the values of attributes.
+- Fix tags like ``<br/ >`` and ``<hr/ >``, with a space between the slash and
+  the bracket, being read as text.
+- Fix a template being read as text if a parameter has two templates or
+  arguments next to each other before an equals sign or a heading, like
+  ``{{a|{{b}}{{c}}=d}}``.
+- Fix ``<li>``, ``<dd>``, ``<dt>``, ``<td>``, ``<th>``, and ``<tr>`` without an
+  end tag hiding the end of the template, link, or table around them, and all
+  markup after a hundred of them. (#282)
+- Fix markup without an end inside of ``<ref>``, ``<references>``, ``<poem>``,
+  and ``<indicator>`` going on after their end tag, which hid the reference and
+  sometimes the template around it. (#249)
+- Fix comments that are never closed being read as text, so that what they hide
+  on the wiki was found. ``Comment`` has the new attribute ``closed`` for them.
+  (#255, #256)
+- Speed up parsing pages on which templates inside of each other have no end.
+  (#364)
+- Fix parser functions being treated as text if their first argument has
+  brackets, angle brackets, or line breaks in it, like ``{{#ifexpr:1<=2|a}}``.
+  (#211, #251, #370, #371, #372, #375)
+- Fix templates ending too early after something in a parameter that looks like
+  a template or link but is none, like ``{{A}, {B}}``. (#137, #186, #290)
+- Fix links being treated as text if there is a ``<`` or ``>`` after the ``#``
+  in their title. (#211)
+- Fix italics and bold going on after the end of their line, which could hide
+  the headings, templates, and tables after them. (#168, #217, #311, #332,
+  #353)
+- Fix italics and bold going on after the end of the template or link they are in,
+  which was not found then.
+- Fix lines with text after the last equals sign being treated as headings.
+  (#55)
+- Fix tables after colons being treated as text, and the same for lists,
+  headings, horizontal rules, and tables after a comment at the start of a
+  line. (#144, #271)
+- Fix URLs going on after other spaces than a normal one, like the wide space
+  on Japanese pages (U+3000).
+- Fix a new title of an external link being joined to its URL if there was no
+  space before the old one, as in ``[http://a.b''c'']``.
+- Fix the C tokenizer reading some very deeply nested tables in another way
+  than the pure-Python one.
+- Fix ``<nowiki>`` and tags like it going on after an end tag that has a line break
+  in front of its bracket.
+- Document more differences to MediaWiki, such as pipes in formatting and very
+  deeply nested markup.
 
 v0.7.3
 ------
