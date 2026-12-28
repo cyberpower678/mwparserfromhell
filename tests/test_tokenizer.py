@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import sysconfig
@@ -254,6 +255,98 @@ def test_import_keeps_gil_disabled():
         "C tokenizer re-enabled the GIL on a free-threaded build:\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_out_of_memory():
+    """Regression test: when the C tokenizer runs out of memory, it must raise a
+    MemoryError instead of crashing or returning wrong tokens, and work again after
+    that.
+
+    Run in a subprocess because a crash would end the test run.
+    """
+    pytest.importorskip("_testcapi")
+    program = textwrap.dedent(
+        """
+        import gc
+
+        import _testcapi
+        from mwparserfromhell.parser._tokenizer import CTokenizer
+
+        def check(text):
+            expected = CTokenizer().tokenize(text)
+            number, tokens = 0, None
+            while tokens is None:  # Until all allocations have failed once
+                for stop in (number + 1, 0):  # Only this one fails, or all after it
+                    tokenizer = CTokenizer()
+                    gc.collect()  # Leaves no old objects that can be used again
+                    _testcapi.set_nomemory(number, stop)
+                    try:
+                        tokens = tokenizer.tokenize(text)
+                    except MemoryError:
+                        tokens = None
+                    finally:
+                        _testcapi.remove_mem_hooks()
+                    assert tokens in (None, expected), (text, number, stop)
+                    assert tokenizer.tokenize(text) == expected
+                number += 1
+
+        check(
+            "{{a|b=c}}{{{d|e}}}[[f|g]][http://h i]http://j. k<l m='n' o=p >q</l>"
+            "<br/>''r''\\n== s = ==\\n* &nbsp;&#x26;<!-- t -->\\n{|\\n| u || v\\n|}"
+        )
+        check("<br></br><li>a<nowiki>b</nowiki>\\n{|\\n! c=d | e\\n|}")
+        # This used str.split(), which can crash free-threaded Python without memory
+        check("http://a b")
+        # Unclosed, so what was read is thrown away
+        check("{|\\nabc")
+        check("{{" + "a" * 31)
+        check("<a b='c")
+        # Failed routes are remembered, without which this has other tokens
+        check("=''a'''")
+        # Too long for a new buffer, so it has to grow
+        for text in "[{}:b c]", "{}:b", "</{}>", "<pre>a</{}></pre>":
+            check(text.format("a" * 33))
+        check("{|" + " " * 32 + "\\n|}")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, (
+        f"exit code: {result.returncode}\nstderr:\n{result.stderr}"
+    )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.skipif(
+    not hasattr(signal, "setitimer"), reason="requires a timer that sends a signal"
+)
+def test_usable_after_interrupt():
+    """Regression test: a tokenizer that was interrupted must work again."""
+    assert CTokenizer is not None
+
+    class Interrupt(Exception):
+        pass
+
+    def interrupt(*_):
+        raise Interrupt
+
+    tokenizer = CTokenizer()
+    handler = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        with pytest.raises(Interrupt):
+            signal.setitimer(signal.ITIMER_REAL, 0.02)
+            while True:
+                tokenizer.tokenize("<b>a " * 4000)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+    assert tokenizer.tokenize("a") == [tokens.Text(text="a")]
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")

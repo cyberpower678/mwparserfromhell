@@ -114,20 +114,12 @@ Textbuffer_dealloc(Textbuffer *self)
 }
 
 /*
-    Reset a textbuffer to its initial, empty state.
+    Empty a textbuffer, keeping its memory for the text that comes next.
 */
-int
+void
 Textbuffer_reset(Textbuffer *self)
 {
-    Py_UCS4 maxchar = 0;
-
-    maxchar = PyUnicode_MAX_CHAR_VALUE(self->object);
-
-    internal_dealloc(self);
-    if (internal_alloc(self, maxchar)) {
-        return -1;
-    }
-    return 0;
+    self->length = 0;
 }
 
 /*
