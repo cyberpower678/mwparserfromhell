@@ -505,6 +505,7 @@ class Tokenizer:
             or (this == "=" and ctx & (contexts.TEMPLATE_PARAM_KEY | contexts.HEADING))
             or (this == nxt == "}" and ctx & contexts.TEMPLATE)
             or (this == nxt == after == "}" and ctx & contexts.ARGUMENT)
+            or (ctx & contexts.STYLE and self._is_end_around_style())
         )
 
     def _really_parse_external_link(self, brackets):
@@ -1093,6 +1094,19 @@ class Tokenizer:
                 self._emit_all(stack2)
                 self._emit_style_tag("i", "''", self._pop())
 
+    def _is_end_around_style(self):
+        """Return whether what the current italics or bold are in ends at the head."""
+        this = self._read()
+        if this != self._read(1) or this not in ("}", "]"):
+            return False
+        stack = next(s for s in reversed(self._stacks) if not s[1] & contexts.STYLE)
+        if this == "]":
+            return bool(stack[1] & contexts.WIKILINK)
+        return bool(
+            stack[1] & contexts.TEMPLATE
+            or (stack[1] & contexts.ARGUMENT and self._read(2) == "}")
+        )
+
     def _parse_style(self):
         """Parse wiki-style formatting (``''``/``'''`` for italics/bold)."""
         self._head += 2
@@ -1479,7 +1493,9 @@ class Tokenizer:
                     self._emit_text("=")
             elif this == "=" and self._context & contexts.HEADING:
                 return self._handle_heading_end()
-            elif this == "\n" and self._context & (contexts.HEADING | contexts.STYLE):
+            elif (
+                this == "\n" and self._context & (contexts.HEADING | contexts.STYLE)
+            ) or (self._context & contexts.STYLE and self._is_end_around_style()):
                 self._fail_route()
             elif this == "&":
                 self._parse_entity()
