@@ -175,31 +175,28 @@ class Template(Node):
                 if not param.showkey:
                     param.showkey = True
 
-    def _needs_shown_key(
-        self,
-        number: int,
-        before: Parameter | str | None,
-        after: Parameter | str | None,
-    ) -> bool:
-        """Return whether parameter *number* needs a visible key when added here.
+    def _index_of(self, needle: Parameter | str) -> int:
+        """Return the index of *needle*, either a parameter or a name.
+
+        Other parameters can have the same text, so *needle* itself comes first.
+        """
+        if not isinstance(needle, Parameter):
+            needle = self.get(needle)
+        for i, param in enumerate(self.params):
+            if param is needle:
+                return i
+        return self.params.index(needle)
+
+    def _needs_shown_key(self, number: int, index: int) -> bool:
+        """Return whether parameter *number* needs a visible key at *index*.
 
         Parameters with hidden keys are numbered by their position. If one with
         a lower number would follow the new parameter, hiding the new key too
         would swap their numbers.
         """
-        anchor = after if before is None else before
-        if anchor is None:
-            return False
-        if not isinstance(anchor, Parameter):
-            anchor = self.get(anchor, None)
-        if anchor is None or anchor not in self.params:
-            return False  # add() will raise an error
-        i = self.params.index(anchor)
-        if before is None:
-            i += 1
         return any(
             not param.showkey and int(str(param.name)) < number
-            for param in self.params[i:]
+            for param in self.params[index:]
         )
 
     def _remove_exact(self, needle: Parameter, keep_field: bool) -> None:
@@ -351,6 +348,14 @@ class Template(Node):
                 existing.value = value
             return existing
 
+        if before is not None:
+            assert after is None, "Cannot set a value for both 'before' and 'after'"
+            index = self._index_of(before)
+        elif after is not None:
+            index = self._index_of(after) + 1
+        else:
+            index = len(self.params)
+
         if showkey is None:
             if Parameter.can_hide_key(name):
                 int_name = int(str(name))
@@ -360,7 +365,7 @@ class Template(Node):
                         int_keys.add(int(str(param.name)))
                 expected = min(set(range(1, len(int_keys) + 2)) - int_keys)
                 if expected == int_name:
-                    showkey = self._needs_shown_key(int_name, before, after)
+                    showkey = self._needs_shown_key(int_name, index)
                 else:
                     showkey = True
             else:
@@ -375,17 +380,7 @@ class Template(Node):
             value = parse_anything([before_v, value, after_v])
 
         param = Parameter(name, value, showkey)
-        if before:
-            assert after is None, "Cannot set a value for both 'before' and 'after'"
-            if not isinstance(before, Parameter):
-                before = self.get(before)
-            self.params.insert(self.params.index(before), param)
-        elif after:
-            if not isinstance(after, Parameter):
-                after = self.get(after)
-            self.params.insert(self.params.index(after) + 1, param)
-        else:
-            self.params.append(param)
+        self.params.insert(index, param)
         return param
 
     def update(self, params: Mapping[Any, Any], **kwargs: Any) -> None:

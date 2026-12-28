@@ -356,6 +356,12 @@ def test_add():
     )
     node43.add("new_param", "value", after="d")
     node44.add("new_param", "value", after="f")
+    node45p = pgenh("1", "")
+    node45 = Template(wraptext("a"), [node45p, pgenh("2", "b")])
+    node46p = pgenh("1", "")
+    node46 = Template(wraptext("a"), [node46p, pgenh("2", "b")])
+    node45.add("c", "d", before=node45p)
+    node46.add("c", "d", after=node46p)
 
     assert "{{a|b=c|d|e=f}}" == node1
     assert "{{a|b=c|d|g}}" == node2
@@ -406,6 +412,8 @@ def test_add():
     assert "{{a|b=hello  \n}}" == node42
     assert "{{a|b=c|d=e|new_param=value|f=g}}" == node43
     assert "{{a|b=c|d=e|f=g|new_param=value}}" == node44
+    assert "{{a|c=d||b}}" == node45
+    assert "{{a||c=d|b}}" == node46
 
 
 def test_value_with_many_spaces():
@@ -454,6 +462,51 @@ def test_add_hidden_key_position(position, expected):
     assert "b" == reparsed.get("1").value
     assert "c" == reparsed.get("2").value
     assert "new" == reparsed.get("3").value
+
+
+@pytest.mark.parametrize(
+    "text, index, before, after",
+    [
+        ("{{a|b|c|b}}", 0, "{{a|x=y|b|c|b}}", "{{a|b|x=y|c|b}}"),
+        ("{{a|b|c|b}}", 2, "{{a|b|c|x=y|b}}", "{{a|b|c|b|x=y}}"),
+        ("{{a|b=c|b=c|b=c}}", 1, "{{a|b=c|x=y|b=c|b=c}}", "{{a|b=c|b=c|x=y|b=c}}"),
+        ("{{a||b||}}", 0, "{{a|x=y||b||}}", "{{a||x=y|b||}}"),
+        ("{{a||b||}}", 2, "{{a||b|x=y||}}", "{{a||b||x=y|}}"),
+        ("{{a||b||}}", 3, "{{a||b||x=y|}}", "{{a||b|||x=y}}"),
+    ],
+)
+def test_add_next_to_one_of_equal_params(text, index, before, after):
+    """test that Template.add() finds a parameter among others with the same text"""
+    node1, node2 = (parse(text).filter_templates()[0] for _ in range(2))
+    node1.add("x", "y", before=node1.params[index])
+    node2.add("x", "y", after=node2.params[index])
+    assert before == node1
+    assert after == node2
+
+
+def test_add_next_to_one_of_equal_params_by_name():
+    """test that Template.add() finds a name if the value is there more than once"""
+    node1, node2 = (parse("{{a||b||}}").filter_templates()[0] for _ in range(2))
+    node1.add("x", "y", before="3")
+    node2.add("x", "y", after="3")
+    assert "{{a||b|x=y||}}" == node1
+    assert "{{a||b||x=y|}}" == node2
+
+
+@pytest.mark.parametrize(
+    "index, before, after",
+    [
+        (0, "{{a|4=new||b|}}", "{{a||4=new|b|}}"),
+        (2, "{{a||b|4=new|}}", "{{a||b||new}}"),
+    ],
+)
+def test_add_hidden_key_next_to_one_of_equal_params(index, before, after):
+    """test that Template.add() shows a key only if it is needed at that place"""
+    node1, node2 = (parse("{{a||b|}}").filter_templates()[0] for _ in range(2))
+    node1.add("4", "new", before=node1.params[index])
+    node2.add("4", "new", after=node2.params[index])
+    assert before == node1
+    assert after == node2
 
 
 def test_remove():
