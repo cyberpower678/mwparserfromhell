@@ -47,6 +47,9 @@ Tokenizer_push(Tokenizer *self, uint64_t context)
     top->open_braces = 0;
     top->ident.head = self->head;
     top->ident.context = context;
+    top->single_tag = NULL;
+    top->term = 0;
+    top->nested = top->deepest = 0;
     top->next = self->topstack;
     self->topstack = top;
     self->depth++;
@@ -91,6 +94,44 @@ Tokenizer_push_textbuffer(Tokenizer *self)
 }
 
 /*
+    Remember a tag like <li> that was just written to the current stack, because its end
+    tag may follow. Its kind is what is_single() returned for its name.
+*/
+int
+Tokenizer_add_single_tag(Tokenizer *self, int kind)
+{
+    Stack *top = self->topstack;
+    SingleTag *tag = malloc(sizeof(SingleTag));
+
+    if (!tag) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    tag->kind = kind;
+    tag->nested = top->nested;
+    tag->size = PyList_GET_SIZE(top->stack);
+    tag->previous = top->single_tag;
+    top->single_tag = tag;
+    top->nested = 0;
+    return 0;
+}
+
+/*
+    Forget the tags like <li> of a stack that come after the given one, or all of them
+    if it is NULL. From now on, they are tags by themselves or inside of another one.
+*/
+void
+Stack_drop_single_tags(Stack *stack, SingleTag *last)
+{
+    SingleTag *tag;
+
+    while ((tag = stack->single_tag) != last) {
+        stack->single_tag = tag->previous;
+        free(tag);
+    }
+}
+
+/*
     Pop and deallocate the top token stack/context/textbuffer.
 */
 void
@@ -100,6 +141,8 @@ Tokenizer_delete_top_of_stack(Tokenizer *self)
 
     Py_DECREF(top->stack);
     Textbuffer_dealloc(top->textbuffer);
+    Stack_drop_single_tags(top, NULL);
+    self->nested = top->deepest;
     self->topstack = top->next;
     free(top);
     self->depth--;
@@ -340,17 +383,21 @@ Tokenizer_emit_textbuffer(Tokenizer *self, Textbuffer *buffer)
 }
 
 /*
-    Write a series of tokens to the current stack at once.
+    Write a series of tokens to the current stack at once. They have to be those of the
+    stack that was popped last, or self->nested has to be set for them.
 */
 int
 Tokenizer_emit_all(Tokenizer *self, PyObject *tokenlist)
 {
     int pushed = 0;
     PyObject *stack, *token, *left, *right, *text;
+    Stack *top = self->topstack;
     Textbuffer *buffer;
     Py_ssize_t size;
 
     if (PyList_GET_SIZE(tokenlist) > 0) {
+        top->nested = Py_MAX(top->nested, self->nested + 1);
+        top->deepest = Py_MAX(top->deepest, top->nested);
         token = PyList_GET_ITEM(tokenlist, 0);
         switch (PyObject_IsInstance(token, Text)) {
         case 0:

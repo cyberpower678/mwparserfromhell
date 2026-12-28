@@ -65,6 +65,7 @@ Tokenizer_dealloc(Tokenizer *self)
     while (this) {
         Py_DECREF(this->stack);
         Textbuffer_dealloc(this->textbuffer);
+        Stack_drop_single_tags(this, NULL);
         next = this->next;
         free(this);
         this = next;
@@ -103,7 +104,7 @@ Tokenizer_init(Tokenizer *self, PyObject *args, PyObject *kwds)
     }
     init_tokenizer_text(&self->text);
     self->topstack = NULL;
-    self->head = self->global = self->depth = 0;
+    self->head = self->global = self->depth = self->nested = 0;
     self->route_context = self->route_state = 0;
     self->bad_routes = NULL;
     self->forgot_route = 0;

@@ -90,6 +90,15 @@ typedef struct {
     uint64_t context;
 } StackIdent;
 
+/* A tag like <li>, which is a tag by itself until its end tag follows. */
+struct SingleTag {
+    int kind;                   /* what is_single() returned for its name */
+    int nested;                 /* the nested of the stack before this tag */
+    Py_ssize_t size;            /* the size of the stack after this tag */
+    struct SingleTag *previous; /* the one before it in the same stack */
+};
+typedef struct SingleTag SingleTag;
+
 struct Stack {
     PyObject *stack;
     uint64_t context;
@@ -97,6 +106,11 @@ struct Stack {
     Py_ssize_t open_braces; /* how many "{{" in this parameter are text, and not closed
                                yet by a "}}", before which it cannot end */
     StackIdent ident;
+    SingleTag *single_tag; /* the last tag like <li> whose end tag may follow, if any */
+    Py_ssize_t term;       /* the size before the last ";" of a description list */
+    int nested;            /* how deep other stacks and tags like <li> with an end tag
+                              were nested in this one after single_tag */
+    int deepest;           /* the same for all of this stack */
     struct Stack *next;
 };
 typedef struct Stack Stack;
@@ -137,6 +151,7 @@ typedef struct {
     int comment_position;   /* what is before that comment, a LinePosition */
     int global;             /* global context */
     int depth;              /* stack recursion depth */
+    int nested;             /* the deepest of the stack that was popped last */
     int route_state;        /* whether a BadRoute has been triggered */
     uint64_t route_context; /* context when the last BadRoute was triggered */
     avl_tree *bad_routes;   /* stack idents for routes known to fail */

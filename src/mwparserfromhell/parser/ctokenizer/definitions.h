@@ -26,6 +26,9 @@ SOFTWARE.
 
 /* This file should be kept up to date with mwparserfromhell/definitions.py. */
 
+/* is_single() returns more than this for the tags that can have an end tag too. */
+#define NUM_SINGLE_ONLY 6
+
 /* Functions */
 
 int is_parsable(PyObject *);
