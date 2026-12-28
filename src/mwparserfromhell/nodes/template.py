@@ -31,12 +31,14 @@ from typing import (
     overload,
 )
 
+from ..definitions import is_parsable, is_separate
 from ..utils import parse_anything
 from ._base import Node
 from .argument import Argument
 from .external_link import ExternalLink
 from .extras import Parameter
 from .html_entity import HTMLEntity
+from .tag import Tag
 from .text import Text
 
 if TYPE_CHECKING:
@@ -323,6 +325,31 @@ class Template(Node):
         self._change_end(last.value, space)
         return end
 
+    @classmethod
+    def _has_markup_with_equals(cls, code: Wikicode, in_tag: bool = False) -> bool:
+        """Return whether *code* has a tag with an equal sign that counts.
+
+        It cannot be escaped there, so the parameter has to show its key. This leaves
+        out templates, wikilinks, comments, and tags like ``<ref>``, also inside of
+        another tag, because MediaWiki knows them before it looks for one.
+        """
+        for node in code.nodes:
+            if isinstance(node, Tag):
+                if not is_parsable(str(node.tag)) or is_separate(str(node.tag)):
+                    continue
+                if any(attr.value is not None for attr in node.attributes):
+                    return True
+                parts, inside = [node.contents], True
+            elif isinstance(node, ExternalLink):
+                parts, inside = [node.url, node.title], in_tag
+            elif in_tag and isinstance(node, Text) and "=" in node:
+                return True
+            else:
+                continue
+            if any(p and cls._has_markup_with_equals(p, inside) for p in parts):
+                return True
+        return False
+
     @staticmethod
     def _ends_with_brace(code: Wikicode) -> bool:
         """Return whether *code* ends with a brace that could close the template."""
@@ -501,6 +528,13 @@ class Template(Node):
         # The given object stays as it is, because it can be in use elsewhere
         name, value = parse_anything(name), parse_anything([value])
         value = self._surface_escape(value, "|")
+        # Functions like {{#if:}} and {{gender:}} have no names, and print the key
+        if (
+            showkey is None
+            and ":" not in self.name
+            and self._has_markup_with_equals(value)
+        ):
+            showkey = True
 
         if self.has(name):
             for param in self.params:
