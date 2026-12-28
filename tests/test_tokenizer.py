@@ -223,6 +223,20 @@ def test_entity_does_not_corrupt_heap():
     )
 
 
+def test_many_digits_in_entity():
+    """a number of any length in an HTML entity should be read without an error"""
+    entity = [tokens.HTMLEntityStart(), tokens.HTMLEntityNumeric()]
+    zeros = "0" * 5000 + "65"
+    for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
+        for text in ("&#" + "1" * 5000 + ";", "&#x" + "f" * 5000 + ";"):
+            assert tokenizer().tokenize(text) == [tokens.Text(text=text)]
+        assert tokenizer().tokenize(f"&#{zeros};") == [
+            *entity,
+            tokens.Text(text=zeros),
+            tokens.HTMLEntityEnd(),
+        ]
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_many_zeros_in_entity():
     """Regression test: an entity with ten times as many zeros must take the C tokenizer

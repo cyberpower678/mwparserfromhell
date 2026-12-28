@@ -162,6 +162,10 @@ class HTMLEntity(Node):
         """Return the unicode character represented by the HTML entity."""
         if self.named:
             return chr(htmlentities.name2codepoint[self.value])
-        if self.hexadecimal:
-            return chr(int(self.value, 16))
-        return chr(int(self.value))
+        base = 16 if self.hexadecimal else 10
+        try:
+            number = int(self.value, base)
+        except ValueError:
+            # It refuses thousands of decimal digits, even if nearly all are zeros
+            number = int(self.value.lstrip("0") or "0", base)
+        return chr(number)
