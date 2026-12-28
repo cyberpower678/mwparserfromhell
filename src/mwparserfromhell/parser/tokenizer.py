@@ -958,15 +958,17 @@ class Tokenizer:
             if this is END:
                 self._fail_route()
             elif this == "<" and nxt == "/":
-                self._head += 3
-                if self._read() != ">" or (
-                    strip(self._read(-1)) != strip(self._stack[1].text)
-                ):
-                    self._head -= 1
+                self._head += 2
+                length = 1
+                while isinstance(this := self._read(length), str) and this.isspace():
+                    length += 1  # There can be line ends after the name
+                name = "".join(self._text[self._head : self._head + length])
+                if this != ">" or strip(name) != strip(self._stack[1].text):
                     self._emit_text("</")
                     continue
+                self._head += length
                 self._emit(tokens.TagOpenClose())
-                self._emit_text(self._read(-1))
+                self._emit_text(name)
                 self._emit(tokens.TagCloseClose())
                 return self._pop()
             elif this == "&":
