@@ -515,7 +515,7 @@ class Template(Node):
         is a name and exists multiple times in the template, we will place it
         after the last occurrence. If *after* is not in the template,
         :exc:`ValueError` is raised. The argument is ignored if *name* is an
-        existing parameter or if a value is passed to *before*.
+        existing parameter. Only one of *before* and *after* can be given.
 
         If *preserve_spacing* is ``True``, we will try to preserve whitespace
         conventions around the parameter, whether it is new or we are updating

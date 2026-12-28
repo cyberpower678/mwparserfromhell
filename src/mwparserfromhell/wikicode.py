@@ -670,7 +670,7 @@ class Wikicode(StringMixIn):
 
             >>> code = mwparserfromhell.parse("{{foo}}<b>{{foo|{{bar}}}}</b>")
             >>> code.filter_templates(code.RECURSE_OTHERS)
-            ["{{foo}}", "{{foo|{{bar}}}}"]
+            ['{{foo}}', '{{foo|{{bar}}}}']
 
         In a loop over this, you may remove or replace the current node, or change
         the nodes next to it. What you add there is not visited, but what you
@@ -1016,15 +1016,20 @@ class Wikicode(StringMixIn):
         ``True``. If *levels* is given, it should be a iterable of integers;
         only sections whose heading levels are within it will be returned. If
         *matches* is given, it should be either a function or a regex; only
-        sections whose headings match it (without the surrounding equal signs)
-        will be included. *flags* can be used to override the default regex
-        flags (see :meth:`ifilter`) if a regex *matches* is used.
+        sections whose headings match it (without the surrounding equal signs,
+        but with the spaces next to them) will be included. *flags* can be used
+        to override the default regex flags (see :meth:`ifilter`) if a regex
+        *matches* is used.
 
         If *include_lead* is ``True``, the first, lead section (without a
         heading) will be included in the list; ``False`` will not include it;
-        the default will include it only if no specific *levels* were given. If
-        *include_headings* is ``True``, the section's beginning
+        the default will include it only if no *levels* and no *matches* were
+        given. If *include_headings* is ``True``, the section's beginning
         :class:`.Heading` object will be included; otherwise, this is skipped.
+
+        Only headings directly in this object start a section. For headings
+        inside of another node, like a tag or a table cell, call this method on
+        its contents.
         """
         title_matcher = self._build_matcher(matches, flags)
         if levels is not None:
@@ -1087,8 +1092,10 @@ class Wikicode(StringMixIn):
         The way a node is stripped is handled by the
         :meth:`~.Node.__strip__` method of :class:`.Node` objects, which
         generally return a subset of their nodes or ``None``. For example,
-        templates and tags are removed completely, links are stripped to just
-        their display part, headings are stripped to just their title.
+        templates are removed completely, tags are stripped to just their
+        contents, links are stripped to just their display part, headings are
+        stripped to just their title. Tags whose contents are not text, like
+        ``<math>`` and ``<gallery>``, are removed completely too.
 
         If *normalize* is ``True``, various things may be done to strip code
         further, such as converting HTML entities like ``&Sigma;``, ``&#931;``,

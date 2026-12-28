@@ -7,7 +7,7 @@ mwparserfromhell
 
 **mwparserfromhell** (the *MediaWiki Parser from Hell*) is a Python package
 that provides an easy-to-use and outrageously powerful parser for MediaWiki_
-wikicode. It supports Python 3.9+.
+wikicode. It supports Python 3.11+.
 
 Developed by Earwig_ with contributions from `Σ`_, Legoktm_, and others.
 Full documentation is available on ReadTheDocs_. Development occurs on GitHub_.
@@ -164,6 +164,12 @@ the source code only. This has several implications:
   ``<b>foobar{{end-bold}}`` translates to ``<b>foobar</b>``, mwparserfromhell
   has no way of examining the contents of ``{{end-bold}}``. Instead, it would
   treat the bold tag as unfinished, possibly extending further down the page.
+
+* Punctuation at the end of a URL without brackets, such as a colon or a full
+  stop, is not read as part of it. This is what MediaWiki does in the text of a
+  page. In the value of a template parameter it can be wrong, because the
+  template may put the URL in brackets, where the punctuation belongs to it.
+  Use ``template.get("url").value`` to get the whole URL.
 
 * Templates adjacent to external links, as in ``http://example.com{{foo}}``,
   are considered part of the link. In reality, this would depend on the

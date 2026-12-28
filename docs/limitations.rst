@@ -12,6 +12,12 @@ the source code only. This has several implications:
   has no way of examining the contents of ``{{end-bold}}``. Instead, it would
   treat the bold tag as unfinished, possibly extending further down the page.
 
+* Punctuation at the end of a URL without brackets, such as a colon or a full
+  stop, is not read as part of it. This is what MediaWiki does in the text of a
+  page. In the value of a template parameter it can be wrong, because the
+  template may put the URL in brackets, where the punctuation belongs to it.
+  Use ``template.get("url").value`` to get the whole URL.
+
 * Templates adjacent to external links, as in ``http://example.com{{foo}}``,
   are considered part of the link. In reality, this would depend on the
   contents of the template.
