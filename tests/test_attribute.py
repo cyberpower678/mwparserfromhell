@@ -81,6 +81,18 @@ def test_value():
     assert '"' == node2.quotes
 
 
+def test_value_with_quotes():
+    """test that the quotes change if they are in a new value"""
+    node = Attribute("id", "a")
+    node.value = 'b"c'
+    assert """ id='b"c'""" == node
+    node.value = "it's"
+    assert ''' id="it's"''' == node
+    node.quotes = None
+    node.value = 'b"c'
+    assert ' id=b"c' == node
+
+
 def test_quotes():
     """test getter/setter for the quotes attribute"""
     node1 = Attribute(wraptext("id"), wraptext("foo"), None)

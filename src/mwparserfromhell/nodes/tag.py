@@ -340,7 +340,9 @@ class Tag(Node):
         :func:`.utils.parse_anything`; *value* can be omitted if the attribute
         is valueless. If *quotes* is not ``None``, it should be a string
         (either ``"`` or ``'``) that *value* will be wrapped in (this is
-        recommended). ``None`` is only legal if *value* contains no spacing.
+        recommended). If the same quotes are in *value*, the other ones are used. If it
+        has both, it would end at one of them, so write that as ``&quot;`` or ``&#39;``.
+        ``None`` is only legal if *value* contains no spacing.
 
         *pad_first*, *pad_before_eq*, and *pad_after_eq* are whitespace used as
         padding before the name, before the equal sign (or after the name if no
@@ -348,7 +350,7 @@ class Tag(Node):
         """
         if value is not None:
             value = parse_anything(value)
-        quotes = Attribute.coerce_quotes(quotes)
+        quotes = Attribute._fit_quotes(Attribute.coerce_quotes(quotes), value)
         attr = Attribute(parse_anything(name), value, quotes)
         attr.pad_first = pad_first
         attr.pad_before_eq = pad_before_eq

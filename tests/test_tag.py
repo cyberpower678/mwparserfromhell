@@ -521,6 +521,26 @@ def test_add():
         node.add("name", "a bc d", quotes=None)
 
 
+@pytest.mark.parametrize(
+    "value, quotes, expected",
+    [
+        ('say "a"', '"', """<b title='say "a"'>c</b>"""),
+        ('"a"', '"', """<b title='"a"'>c</b>"""),
+        ("it's", "'", """<b title="it's">c</b>"""),
+        ("it's", '"', """<b title="it's">c</b>"""),
+        ('{{d|"a"}}', '"', """<b title="{{d|"a"}}">c</b>"""),
+        ("http://d.e/it's", "'", """<b title="http://d.e/it's">c</b>"""),
+        ('[http://d.e "f"]', '"', """<b title='[http://d.e "f"]'>c</b>"""),
+    ],
+)
+def test_add_with_quotes_in_value(value, quotes, expected):
+    """test that a new attribute does not end at the first quote in its value"""
+    node = parse("<b>c</b>").filter_tags()[0]
+    node.add("title", value, quotes)
+    assert expected == node
+    assert value == parse(str(node)).filter_tags()[0].get("title").value
+
+
 def test_remove():
     """test Tag.remove()"""
     attrs = [
