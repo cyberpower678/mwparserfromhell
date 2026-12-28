@@ -172,6 +172,34 @@ output: [ExternalLinkOpen(brackets=True), Text(text="http://foobar"), ExternalLi
 
 ---
 
+name:   ip_address
+label:  free links with an IP address in brackets as the host
+input:  "http://[2001:db8::1]/a?b https://[::1]:80. mailto:[::1] http://[1.2.3.4]c"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://[2001:db8::1]/a?b"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="https://[::1]:80"), ExternalLinkClose(), Text(text=". "), ExternalLinkOpen(brackets=False), Text(text="mailto:[::1]"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="http://[1.2.3.4]c"), ExternalLinkClose()]
+
+---
+
+name:   ip_address_brackets
+label:  bracketed links with an IP address in brackets as the host
+input:  "[http://[2001:DB8::1]/ a] [//[::1]] [http://[::1]\"b\" c] [[http://[::1] d]]"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://[2001:DB8::1]/"), ExternalLinkSeparator(), Text(text="a"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="//[::1]"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="http://[::1]"), ExternalLinkSeparator(suppress_space=True), Text(text="\"b\" c"), ExternalLinkClose(), Text(text=" ["), ExternalLinkOpen(brackets=True), Text(text="http://[::1]"), ExternalLinkSeparator(), Text(text="d"), ExternalLinkClose(), Text(text="]")]
+
+---
+
+name:   ip_address_in_other_markup
+label:  free links with an IP address in brackets in a template, a wikilink, a tag, italics, and a heading
+input:  "{{a|http://[::1]}}[[b|http://[::1]]]<ref>http://[::1]</ref>''http://[::1]''\n==http://[::1]=="
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose(), TemplateClose(), WikilinkOpen(), Text(text="b"), WikilinkSeparator(), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose(), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose(), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose(), HeadingEnd()]
+
+---
+
+name:   not_an_ip_address
+label:  brackets after the scheme without an IP address, or not closed, or not right after the scheme, and right ones
+input:  "http://[] http://[example] http://[::1 http://a[::1] http://[::1]"
+output: [Text(text="http://[] http://[example] http://[::1 "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="[::1] "), ExternalLinkOpen(brackets=False), Text(text="http://[::1]"), ExternalLinkClose()]
+
+---
+
 name:   adjacent_space
 label:  two free links separated by a space
 input:  "http://example.com http://example.com"

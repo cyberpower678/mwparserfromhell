@@ -558,6 +558,25 @@ class Tokenizer:
             or (this == nxt == after == "}" and ctx & contexts.ARGUMENT)
         )
 
+    def _parse_ip_address(self):
+        """Parse an IP address in brackets, and return whether there was one.
+
+        No other host can have brackets.
+        """
+        if self._read() != "[":
+            return False
+        length = 1
+        while isinstance(this := self._read(length), str) and all(
+            char in "0123456789abcdefABCDEF.:" for char in this
+        ):
+            length += 1
+        if length == 1 or this != "]":
+            return False
+        for _ in range(length + 1):
+            self._emit_text(self._read())
+            self._head += 1
+        return True
+
     def _is_host_missing(self, brackets, punct):
         """Return whether nothing that can be a host follows after a URI scheme."""
         reset = self._head
@@ -586,7 +605,7 @@ class Tokenizer:
         else:
             self._parse_free_uri_scheme()
             punct = tuple(",;\\.:!?)")
-        if self._is_host_missing(brackets, punct):
+        if not self._parse_ip_address() and self._is_host_missing(brackets, punct):
             self._fail_route()
         tail = ""
         while True:
