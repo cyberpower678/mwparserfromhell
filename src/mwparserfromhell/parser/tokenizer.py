@@ -432,9 +432,11 @@ class Tokenizer:
             link, _extra = self._really_parse_external_link(True)
         except BadRoute:
             self._head = reset + 1
+            # In an attribute of a tag, there are other rules for its title:
+            context = contexts.WIKILINK_TITLE | (self._context & contexts.TAG_ATTR)
             try:
                 # Otherwise, actually parse it as a wikilink:
-                wikilink = self._parse(contexts.WIKILINK_TITLE)
+                wikilink = self._parse(context)
             except BadRoute:
                 self._head = reset
                 self._emit_text("[[")
@@ -1463,14 +1465,21 @@ class Tokenizer:
         if context & contexts.FAIL_NEXT:
             return False
         if context & contexts.WIKILINK_TITLE:
-            if this in ("]", "{"):
+            if this in ("]", "{") or (this == "<" and self._read(1) == "!"):
                 self._context |= contexts.FAIL_NEXT
-            elif this in ("\n", "[", "}", ">"):
+            elif this in ("\n", "[", "}"):
+                return False
+            elif this == "#":
+                # The name of the page ends here, so < and > can be text after this. But
+                # in an attribute of a tag, the next > ends the tag:
+                if not context & contexts.TAG_ATTR:
+                    self._context |= contexts.HAS_TEXT
+            elif this in ("<", ">") and not context & contexts.HAS_TEXT:
                 return False
             elif this == "<":
-                if self._read(1) == "!":
-                    self._context |= contexts.FAIL_NEXT
-                else:
+                # Do not take a tag for text. Its name starts with a letter:
+                nxt = self._read(1)
+                if isinstance(nxt, str) and re.match("[a-zA-Z/]", nxt):
                     return False
             return True
         if context & contexts.EXT_LINK_TITLE:

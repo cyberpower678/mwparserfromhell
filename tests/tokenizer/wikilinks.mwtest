@@ -138,6 +138,55 @@ output: [Text(text="[[foo>bar]]")]
 
 ---
 
+name:   fragment_angle_brackets
+label:  angle brackets after the "#" in a title
+input:  "[[foo#a < b > c]][[#a <= b|c]]"
+output: [WikilinkOpen(), Text(text="foo#a < b > c"), WikilinkClose(), WikilinkOpen(), Text(text="#a <= b"), WikilinkSeparator(), Text(text="c"), WikilinkClose()]
+
+---
+
+name:   fragment_no_tag
+label:  something after the "#" in a title that looks like a tag, but doesn't start with a letter
+input:  "[[foo#<1>|a]][[foo#<é> b]][[foo#c<3]]"
+output: [WikilinkOpen(), Text(text="foo#<1>"), WikilinkSeparator(), Text(text="a"), WikilinkClose(), WikilinkOpen(), Text(text="foo#<é> b"), WikilinkClose(), WikilinkOpen(), Text(text="foo#c<3"), WikilinkClose()]
+
+---
+
+name:   fragment_tag
+label:  a tag after the "#" in a title, and an angle bracket that is no tag
+input:  "[[foo#<b>a</b>]][[foo#<ref>a</ref>|b]][[foo#a < b]]"
+output: [Text(text="[[foo#"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="a"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="]][[foo#"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="a"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="|b]]"), WikilinkOpen(), Text(text="foo#a < b"), WikilinkClose()]
+
+---
+
+name:   fragment_comment
+label:  a comment and an angle bracket after the "#" in a title
+input:  "[[foo#a<!-- b --> < c]]"
+output: [WikilinkOpen(), Text(text="foo#a"), CommentStart(), Text(text=" b "), CommentEnd(), Text(text=" < c"), WikilinkClose()]
+
+---
+
+name:   fragment_none
+label:  angle brackets before and after the "#" in a title
+input:  "[[foo < a#b]][[foo > a#b]][[foo#a > b]]"
+output: [Text(text="[[foo < a#b]][[foo > a#b]]"), WikilinkOpen(), Text(text="foo#a > b"), WikilinkClose()]
+
+---
+
+name:   fragment_after_no_tag
+label:  an angle bracket after the "#" in a title, after a tag that is not closed
+input:  "a<b [[foo#c > d]]"
+output: [Text(text="a<b "), WikilinkOpen(), Text(text="foo#c > d"), WikilinkClose()]
+
+---
+
+name:   fragment_in_attribute
+label:  a tag that ends inside of brackets, and the same brackets after it
+input:  "<b a=[[foo#c>d]]</b>[[foo#c>d]]"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="a"), TagAttrEquals(), Text(text="[[foo#c"), TagCloseOpen(padding=""), Text(text="d]]"), TagOpenClose(), Text(text="b"), TagCloseClose(), WikilinkOpen(), Text(text="foo#c>d"), WikilinkClose()]
+
+---
+
 name:   invalid_newline_at_start
 label:  invalid wikilink: newline at start of title
 input:  "[[\nfoobar]]"
