@@ -474,6 +474,17 @@ def test_matches():
     assert code5.matches(("a", "b", "")) is True
 
 
+@pytest.mark.parametrize("name", ["#invoke:Foo", "#if:", ":Foo", "*foo", ";foo", "foo"])
+def test_matches_itself(name):
+    """a name or title should match its text, even if this alone would be a list"""
+    code = parse("{{" + name + "|bar}}[[" + name + "]]")
+    for this in (code.filter_templates()[0].name, code.filter_wikilinks()[0].title):
+        assert this.matches(name) is True
+        assert this.matches(f" {name}\n") is True
+        assert this.matches(["bar", name]) is True
+        assert this.matches(name + "bar") is False
+
+
 def test_filter_family():
     """test the Wikicode.i?filter() family of functions"""
 
