@@ -557,6 +557,11 @@ def test_filter_family():
         assert ["{{foobar}}"] == func(matches=r"^{{foo.*?}}", flags=re.UNICODE)
         assert ["{{baz}}", "{{bz}}"] == func(matches=r"^{{b.*?z")
         assert ["{{baz}}"] == func(matches=r"^{{b.+?z}}")
+        # A compiled regex keeps its own flags
+        assert ["{{foobar}}"] == func(matches=re.compile("^{{foo"))
+        assert ["{{foobar}}", "{{FOO}}"] == func(
+            matches=re.compile("^{{foo", re.IGNORECASE)
+        )
 
     exp_rec = [
         "{{a|{{b}}|{{c|d={{f}}{{h}}}}}}",
@@ -708,6 +713,9 @@ def test_get_sections():
     )
     assert [p4_IIIA1a, p4_IIIA2ai1] == page4.get_sections(
         matches=r".*?a.*?", flags=re.UNICODE
+    )
+    assert [p4_IIIA1a, p4_IIIA2ai1] == page4.get_sections(
+        matches=re.compile(r".*?a.*?")
     )
     assert ["\nMore text.\n", "\nAn invalid section!"] == page4.get_sections(
         matches=r".*?a.*?", flags=re.UNICODE, include_headings=False
