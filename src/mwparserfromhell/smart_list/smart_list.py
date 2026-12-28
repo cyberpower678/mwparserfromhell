@@ -21,15 +21,16 @@
 
 from __future__ import annotations
 
+import operator
 from bisect import bisect_left
 from typing import Any
 from weakref import ref
 
 from .list_proxy import ListProxy
-from .utils import _SliceNormalizerMixIn, inheritdoc
+from .utils import inheritdoc
 
 
-class SmartList(list, _SliceNormalizerMixIn):
+class SmartList(list):
     """Implements the ``list`` interface with special handling of sublists.
 
     When a sublist is created (by ``list[i:j]``), any changes made to this
@@ -51,6 +52,8 @@ class SmartList(list, _SliceNormalizerMixIn):
         [2, 3, 4]
         >>> parent
         [0, 1, 2, 3, 4]
+
+    A sublist with a step other than 1, such as ``list[::2]``, is a copy.
     """
 
     __slots__ = ("_children",)
@@ -67,8 +70,11 @@ class SmartList(list, _SliceNormalizerMixIn):
     def __getitem__(self, key):
         if not isinstance(key, slice):
             return super().__getitem__(key)
-        key = self._normalize_slice(key, clamp=False)
-        sliceinfo = [key.start, key.stop, key.step]
+        start, stop, step = key.indices(len(self))
+        if step != 1:
+            return SmartList(super().__getitem__(key))
+        # Without a stop, the child always ends where this list does.
+        sliceinfo = [start, None if key.stop is None else max(start, stop), 1]
         child = ListProxy(self, sliceinfo)
         child_ref = ref(child, self._delete_child)
         self._children[id(child_ref)] = (child_ref, sliceinfo)
@@ -102,6 +108,10 @@ class SmartList(list, _SliceNormalizerMixIn):
 
     def __iadd__(self, other):
         self.extend(other)
+        return self
+
+    def __imul__(self, other):
+        self[:] = list(self) * other
         return self
 
     def _set_slice(self, key, item, source=None):
@@ -157,12 +167,17 @@ class SmartList(list, _SliceNormalizerMixIn):
         self[head:head] = [item]
 
     @inheritdoc
+    def clear(self):
+        del self[:]
+
+    @inheritdoc
     def extend(self, item):
         head = len(self)
         self[head:head] = item
 
     @inheritdoc
     def insert(self, index, item):
+        index = operator.index(index)  # None would replace the whole list
         self[index:index] = [item]
 
     @inheritdoc
