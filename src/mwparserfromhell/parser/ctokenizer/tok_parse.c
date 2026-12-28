@@ -1800,6 +1800,10 @@ Tokenizer_really_parse_tag(Tokenizer *self)
     }
     while (1) {
         this = Tokenizer_read(self, 0);
+        if (is_marker(this) && PyErr_CheckSignals()) {
+            TagData_dealloc(data);
+            return NULL;
+        }
         next = Tokenizer_read(self, 1);
         can_exit = (!(data->context & (TAG_QUOTED | TAG_NAME)) ||
                     data->context & TAG_NOTE_SPACE);
