@@ -538,7 +538,8 @@ class Tokenizer:
         elif tail:
             self._emit_text(tail)
             tail = ""
-        self._emit_text(this)
+        if this:
+            self._emit_text(this)
         return punct, tail
 
     def _is_uri_end(self, this, nxt):
@@ -593,7 +594,8 @@ class Tokenizer:
                 if self._is_uri_end(this, nxt):
                     if " " in this:
                         before, after = this.split(" ", 1)
-                        self._emit_text(before)
+                        if before:
+                            self._emit_text(before)
                         self._emit(tokens.ExternalLinkSeparator())
                         if after:
                             self._emit_text(after)
