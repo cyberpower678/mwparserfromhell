@@ -795,6 +795,26 @@ def test_strip_code():
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("{|\n!Foo\n!Bar\n|-\n|1\n|2\n|}\n", "Foo\nBar\n1\n2"),
+        ("<div>foo\n</div><div>bar\n</div>", "foo\nbar"),
+        ("foo\n<poem>\nbar\n</poem>\nbaz", "foo\n\nbar\n\nbaz"),
+        ("foo\n\n<div>\n\n\nbar</div>", "foo\n\nbar"),
+        ("[[foo|bar\n]]baz", "bar\nbaz"),
+        ("{{{1|foo\n}}}bar", "foo\nbar"),
+        ("<div>\nfoo\n</div>", "foo"),
+        ("{{foo\n|a=1\n|b=\n|c=<p>2\n</p>3\n}}", "1 2\n3"),
+        # A reference is not a part of the line that it is in
+        ("foo<ref>\n{{bar}}\n</ref> baz<REF name=a>\n\n</REF>.", "foo baz."),
+    ],
+)
+def test_strip_code_line_ends(text, expected):
+    """line ends inside of a node should still separate its text from the rest"""
+    assert expected == parse(text).strip_code(keep_template_params=True)
+
+
 def test_get_tree():
     """test Wikicode.get_tree()"""
     # Since individual nodes have test cases for their __showtree___

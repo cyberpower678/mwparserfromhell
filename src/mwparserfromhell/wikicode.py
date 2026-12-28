@@ -1041,6 +1041,24 @@ class Wikicode(StringMixIn):
         template parameters will be preserved in the output (normally, they are
         removed completely).
         """
+        stripped = self._strip_nodes(normalize, collapse, keep_template_params)
+        if collapse:
+            stripped = stripped.strip("\n")
+            while "\n\n\n" in stripped:
+                stripped = stripped.replace("\n\n\n", "\n\n")
+        return stripped
+
+    def _strip_nodes(
+        self,
+        normalize: bool = True,
+        collapse: bool = True,
+        keep_template_params: bool = False,
+    ) -> str:
+        """Do what :meth:`strip_code` does, except for collapsing whitespace.
+
+        Nodes use this for contents that are a part of the text around them. If
+        these were collapsed on their own, the cells of a table would run together.
+        """
         kwargs = {
             "normalize": normalize,
             "collapse": collapse,
@@ -1052,12 +1070,6 @@ class Wikicode(StringMixIn):
             stripped = node.__strip__(**kwargs)
             if stripped:
                 nodes.append(str(stripped))
-
-        if collapse:
-            stripped = "".join(nodes).strip("\n")
-            while "\n\n\n" in stripped:
-                stripped = stripped.replace("\n\n\n", "\n\n")
-            return stripped
         return "".join(nodes)
 
     def get_tree(self) -> str:

@@ -113,8 +113,12 @@ class Tag(Node):
                 yield self.closing_tag
 
     def __strip__(self, **kwargs: Any) -> str | None:
-        if self.contents and is_visible(str(self.tag)):
-            return self.contents.strip_code(**kwargs)
+        tag = str(self.tag)
+        if self.contents and is_visible(tag):
+            if tag.lower() == "ref":
+                # This is not a part of the line it is in, so its line ends do not count
+                return self.contents.strip_code(**kwargs)
+            return self.contents._strip_nodes(**kwargs)
         return None
 
     def __showtree__(

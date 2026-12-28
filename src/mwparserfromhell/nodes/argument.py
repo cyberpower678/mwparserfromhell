@@ -53,7 +53,7 @@ class Argument(Node):
 
     def __strip__(self, **kwargs: Any) -> str | None:
         if self.default is not None:
-            return self.default.strip_code(**kwargs)
+            return self.default._strip_nodes(**kwargs)
         return None
 
     def __showtree__(
