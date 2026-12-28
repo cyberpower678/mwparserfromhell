@@ -110,11 +110,20 @@ typedef struct {
     struct avl_tree_node node;
 } route_tree_node;
 
+/*
+    What is before something on its line, except for comments. It decides what can start
+    there: a table after colons, its rows and cells after spaces, and also a list, a
+    heading, or a horizontal rule after nothing at all.
+*/
+enum LinePosition { OTHER_BEFORE, COLONS_BEFORE, SPACES_BEFORE, NOTHING_BEFORE };
+
 typedef struct {
     PyObject_HEAD
     TokenizerInput text;    /* text to tokenize */
     Stack *topstack;        /* topmost stack */
     Py_ssize_t head;        /* current position in text */
+    Py_ssize_t comment_end; /* position after the last comment */
+    int comment_position;   /* what is before that comment, a LinePosition */
     int global;             /* global context */
     int depth;              /* stack recursion depth */
     int route_state;        /* whether a BadRoute has been triggered */

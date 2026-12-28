@@ -163,6 +163,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     }
 
     self->head = self->global = self->depth = 0;
+    self->comment_end = -1;
     self->skip_style_tags = skip_style_tags;
     self->bad_routes = NULL;
     self->forgot_route = 0;

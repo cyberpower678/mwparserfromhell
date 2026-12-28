@@ -23,8 +23,8 @@ from __future__ import annotations
 import html.entities
 import math
 import re
-from enum import Enum
-from typing import ClassVar, Literal, cast, overload
+from enum import Enum, IntEnum
+from typing import ClassVar, Literal, overload
 
 from ..definitions import (
     get_html_tag,
@@ -73,6 +73,19 @@ class Sentinel(Enum):
 
 START = Sentinel.START
 END = Sentinel.END
+
+
+class LinePosition(IntEnum):
+    """What is before something on its line, except for comments.
+
+    It decides what can start there: a table after colons, its rows and cells after
+    spaces, and also a list, a heading, or a horizontal rule after nothing at all.
+    """
+
+    OTHER = 0
+    COLONS = 1
+    SPACES = 2
+    NOTHING = 3
 
 
 class Tokenizer:
@@ -130,6 +143,8 @@ class Tokenizer:
     def __init__(self):
         self._text: list[str] = []
         self._head: int = 0
+        self._comment_end = -1
+        self._comment_position = LinePosition.OTHER
         self._stacks = []
         self._global = 0
         self._depth = 0
@@ -292,6 +307,34 @@ class Tokenizer:
             if strict:
                 self._fail_route()
             return END
+
+    def _is_line_start(self):
+        """Return whether nothing but comments is before the head on its line."""
+        return self._read(-1) in ("\n", START) or (
+            self._head == self._comment_end
+            and self._comment_position == LinePosition.NOTHING
+        )
+
+    def _get_line_position(self):
+        """Return what is before the head on its line, except for comments."""
+        position = LinePosition.NOTHING
+        index = self._head
+        for can_skip, skipped in (
+            (str.isspace, LinePosition.SPACES),
+            (":".__eq__, LinePosition.COLONS),
+            (str.isspace, LinePosition.COLONS),
+        ):
+            while index not in (0, self._comment_end):
+                last = self._text[index - 1]
+                if last == "\n" or not can_skip(last):
+                    break
+                index -= 1
+                position = skipped
+        if index == self._comment_end:
+            return min(position, self._comment_position)
+        if index == 0 or self._text[index - 1] == "\n":
+            return position
+        return LinePosition.OTHER
 
     def _parse_template(self, has_content):
         """Parse a template at the head of the wikicode string."""
@@ -838,6 +881,7 @@ class Tokenizer:
 
     def _parse_comment(self):
         """Parse an HTML comment at the head of the wikicode string."""
+        position = self._get_line_position()
         self._head += 4
         reset = self._head - 1
         self._push()
@@ -853,6 +897,8 @@ class Tokenizer:
                 self._emit(tokens.CommentEnd())
                 self._emit_all(self._pop())
                 self._head += 2
+                self._comment_end = self._head + 1
+                self._comment_position = position
                 if self._context & contexts.FAIL_NEXT:
                     # _verify_safe() sets this flag while parsing a template
                     # or link when it encounters what might be a comment -- we
@@ -1632,7 +1678,7 @@ class Tokenizer:
                 and not self._global & contexts.GL_HEADING
                 and not self._context & contexts.TEMPLATE
             ):
-                if self._read(-1) in ("\n", START):
+                if self._is_line_start():
                     self._parse_heading()
                 else:
                     self._emit_text("=")
@@ -1670,10 +1716,11 @@ class Tokenizer:
                 result = self._parse_style()
                 if result is not None:
                     return result
-            elif self._read(-1) in ("\n", START) and this in ("#", "*", ";", ":"):
+            elif this in ("#", "*", ";", ":") and self._is_line_start():
                 self._handle_list()
-            elif self._read(-1) in ("\n", START) and (
+            elif (
                 this == nxt == self._read(2) == self._read(3) == "-"
+                and self._is_line_start()
             ):
                 self._handle_hr()
             elif this in ("\n", ":") and self._context & contexts.DL_TERM:
@@ -1685,13 +1732,7 @@ class Tokenizer:
             elif (
                 this == "{"
                 and nxt == "|"
-                and (
-                    self._read(-1) in ("\n", START)
-                    or (
-                        self._read(-2) in ("\n", START)
-                        and cast(str, self._read(-1)).isspace()
-                    )
-                )
+                and self._get_line_position() >= LinePosition.COLONS
             ):
                 if self._can_recurse():
                     self._parse_table()
@@ -1716,9 +1757,9 @@ class Tokenizer:
                 elif this == "\n" and self._context & contexts.TABLE_CELL_LINE_CONTEXTS:
                     self._context &= ~contexts.TABLE_CELL_LINE_CONTEXTS
                     self._emit_text(this)
-                elif self._read(-1) in ("\n", START) or (
-                    self._read(-2) in ("\n", START)
-                    and cast(str, self._read(-1)).isspace()
+                elif (
+                    this in ("|", "!")
+                    and self._get_line_position() >= LinePosition.SPACES
                 ):
                     if this == "|" and nxt == "}":
                         if self._context & contexts.TABLE_CELL_OPEN:
@@ -1736,12 +1777,10 @@ class Tokenizer:
                         if self._context & contexts.TABLE_CELL_OPEN:
                             return self._handle_table_cell_end()
                         self._handle_table_cell("|", "td", contexts.TABLE_TD_LINE)
-                    elif this == "!":
+                    else:
                         if self._context & contexts.TABLE_CELL_OPEN:
                             return self._handle_table_cell_end()
                         self._handle_table_cell("!", "th", contexts.TABLE_TH_LINE)
-                    else:
-                        self._emit_text(this)
                 else:
                     self._emit_text(this)
 
@@ -1753,6 +1792,7 @@ class Tokenizer:
         """Build a list of tokens from a string of wikicode and return it."""
         split = self.regex.split(text)
         self._text = [segment for segment in split if segment]
+        self._comment_end = -1
         self._head = self._global = self._depth = 0
         self._bad_routes = set()
         self._skip_style_tags = skip_style_tags

@@ -68,6 +68,13 @@ output: [Text(text="This is some text.\n"), HeadingStart(level=2), Text(text=" F
 
 ---
 
+name:   comment_before
+label:  a heading after comments at the start of a line
+input:  "foo\n<!--a\n--><!--b-->== Bar ==\nbaz"
+output: [Text(text="foo\n"), CommentStart(), Text(text="a\n"), CommentEnd(), CommentStart(), Text(text="b"), CommentEnd(), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), Text(text="\nbaz")]
+
+---
+
 name:   text_after
 label:  invalid headings: text on the same line after
 input:  "This is some text.\n== Foobar == baz"
@@ -121,6 +128,20 @@ name:   invalid_text_before
 label:  invalid headings: text on the same line before
 input:  "This is some text. == Foobar ==\nbaz"
 output: [Text(text="This is some text. == Foobar ==\nbaz")]
+
+---
+
+name:   invalid_text_and_comment_before
+label:  invalid headings: text and a comment on the same line before, and a valid one after only a comment
+input:  "foo<!--a\n-->== Bar ==\n<!--b-->== Baz =="
+output: [Text(text="foo"), CommentStart(), Text(text="a\n"), CommentEnd(), Text(text="== Bar ==\n"), CommentStart(), Text(text="b"), CommentEnd(), HeadingStart(level=2), Text(text=" Baz "), HeadingEnd()]
+
+---
+
+name:   invalid_space_and_comment_before
+label:  invalid headings: a space before or after a comment on the same line, and a valid one without it
+input:  " <!--a-->== Foo ==\n<!--b--> == Bar ==\n<!--c-->== Baz =="
+output: [Text(text=" "), CommentStart(), Text(text="a"), CommentEnd(), Text(text="== Foo ==\n"), CommentStart(), Text(text="b"), CommentEnd(), Text(text=" == Bar ==\n"), CommentStart(), Text(text="c"), CommentEnd(), HeadingStart(level=2), Text(text=" Baz "), HeadingEnd()]
 
 ---
 
