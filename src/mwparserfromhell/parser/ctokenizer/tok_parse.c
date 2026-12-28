@@ -64,6 +64,20 @@ is_marker(Py_UCS4 this)
 }
 
 /*
+    Return whether a character is a space of any width, which ends a URI. This leaves
+    out U+2028 and U+2029, which MediaWiki allows in a URI.
+*/
+static int
+is_uri_space(Py_UCS4 this)
+{
+    if (this < 128) {
+        return Py_ISSPACE(this);
+    }
+    return this == 0xA0 || this == 0x1680 || (this >= 0x2000 && this <= 0x200A) ||
+           this == 0x202F || this == 0x205F || this == 0x3000;
+}
+
+/*
     Given a context, return the heading level encoded within it.
 */
 static int
@@ -748,7 +762,7 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
     uint64_t ctx = self->topstack->context;
 
     return (!this || this == '\n' || this == '[' || this == ']' || this == '<' ||
-            this == '>' || this == '"' || this == ' ' ||
+            this == '>' || this == '"' || is_uri_space(this) ||
             (this == '\'' && next == '\'') || (this == '|' && ctx & LC_TEMPLATE) ||
             (this == '=' && ctx & (LC_TEMPLATE_PARAM_KEY | LC_HEADING)) ||
             (this == '}' && next == '}' &&

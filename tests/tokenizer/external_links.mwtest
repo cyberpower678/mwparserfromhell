@@ -284,6 +284,34 @@ output: [Text(text="x   "), ExternalLinkOpen(brackets=False), Text(text="http://
 
 ---
 
+name:   wide_spaces
+label:  spaces of any width end a link
+input:  "http://a\u3000b http://c\xa0d http://e.\u2009f http://g\th http://i\r\n[http://j\u3000k l][http://m\tn] [http://o\u202f] [http://p \u3000q]"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u3000b "), ExternalLinkOpen(brackets=False), Text(text="http://c"), ExternalLinkClose(), Text(text="\xa0d "), ExternalLinkOpen(brackets=False), Text(text="http://e"), ExternalLinkClose(), Text(text=".\u2009f "), ExternalLinkOpen(brackets=False), Text(text="http://g"), ExternalLinkClose(), Text(text="\th "), ExternalLinkOpen(brackets=False), Text(text="http://i"), ExternalLinkClose(), Text(text="\r\n"), ExternalLinkOpen(brackets=True), Text(text="http://j"), ExternalLinkSeparator(suppress_space=True), Text(text="\u3000k l"), ExternalLinkClose(), ExternalLinkOpen(brackets=True), Text(text="http://m"), ExternalLinkSeparator(suppress_space=True), Text(text="\tn"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="http://o"), ExternalLinkSeparator(suppress_space=True), Text(text="\u202f"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="http://p"), ExternalLinkSeparator(), Text(text="\u3000q"), ExternalLinkClose()]
+
+---
+
+name:   not_wide_spaces
+label:  characters that MediaWiki allows in a link, although some of them count as whitespace elsewhere, and one that ends it
+input:  "http://a\u200bb http://c\u2028d http://e\x85f http://g\u2003h"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://a\u200bb"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="http://c\u2028d"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="http://e\x85f"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="http://g"), ExternalLinkClose(), Text(text="\u2003h")]
+
+---
+
+name:   no_host_wide_spaces
+label:  links without a host, before a wide space
+input:  "http://\u3000a http://\xa0b [http://\u3000c] [//\td]"
+output: [Text(text="http://\u3000a http://\xa0b [http://\u3000c] [//\td]")]
+
+---
+
+name:   wide_space_in_other_markup
+label:  a wide space after a link in a template, a wikilink, and a table
+input:  "{{a|http://b\u3000|c=http://d\xa0e}}[[f|http://g\u3000h]]\n{|\n| http://i\u3000\n|}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), ExternalLinkOpen(brackets=False), Text(text="http://b"), ExternalLinkClose(), Text(text="\u3000"), TemplateParamSeparator(), Text(text="c"), TemplateParamEquals(), ExternalLinkOpen(brackets=False), Text(text="http://d"), ExternalLinkClose(), Text(text="\xa0e"), TemplateClose(), WikilinkOpen(), Text(text="f"), WikilinkSeparator(), ExternalLinkOpen(brackets=False), Text(text="http://g"), ExternalLinkClose(), Text(text="\u3000h"), WikilinkClose(), Text(text="\n"), TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="http://i"), ExternalLinkClose(), Text(text="\u3000\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
 name:   template_before
 label:  a template before a free link
 input:  "{{foo}}http://example.com"

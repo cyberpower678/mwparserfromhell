@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pytest
 
+from mwparserfromhell import parse
 from mwparserfromhell.nodes import ExternalLink, Text
 
 from .conftest import assert_wikicode_equal, wrap, wraptext
@@ -116,6 +117,25 @@ def test_title():
     assert None is node2.title
     node2.title = "My Website"
     assert_wikicode_equal(wraptext("My Website"), node2.title)
+
+
+@pytest.mark.parametrize("title", ["\u3000c", "\xa0c", "\tc", "''c''", '"c"'])
+def test_new_title(title):
+    """test that a new title does not become a part of the URL"""
+    text = f"[http://a.b{title}]"
+    code1, code2, code3 = (parse(text) for _ in range(3))
+    node1, node2, node3 = (
+        code.filter_external_links()[0] for code in (code1, code2, code3)
+    )
+    node1.title = node1.title
+    assert text == code1
+    node1.title = "d"
+    assert "[http://a.b d]" == code1
+    assert node2.title is not None
+    code2.replace(node2.title, "d")
+    assert "[http://a.b d]" == code2
+    node3.title = str(node3.title).strip()
+    assert "http://a.b" == parse(str(code3)).filter_external_links()[0].url
 
 
 def test_brackets():

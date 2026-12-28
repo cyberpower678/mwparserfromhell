@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
     from ..wikicode import Wikicode
 
 __all__ = ["ExternalLink"]
+
+# What can come right after the URL as the start of the title, or no title at all
+_ENDS_URL = re.compile(r"[\s\[\]<>\"]|''|\Z")
 
 
 class ExternalLink(Node):
@@ -51,9 +55,10 @@ class ExternalLink(Node):
     def __str__(self) -> str:
         if self.brackets:
             if self.title is not None:
-                if self.suppress_space is True:
-                    return "[" + str(self.url) + str(self.title) + "]"
-                return "[" + str(self.url) + " " + str(self.title) + "]"
+                title = str(self.title)
+                # A new title may not end the URL by itself like the old one
+                no_space = self.suppress_space is True and _ENDS_URL.match(title)
+                return "[" + str(self.url) + ("" if no_space else " ") + title + "]"
             return "[" + str(self.url) + "]"
         return str(self.url)
 
