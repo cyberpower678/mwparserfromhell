@@ -69,9 +69,51 @@ output: [Text(text="This is some text.\n"), HeadingStart(level=2), Text(text=" F
 ---
 
 name:   text_after
-label:  text on the same line after
+label:  invalid headings: text on the same line after
 input:  "This is some text.\n== Foobar == baz"
-output: [Text(text="This is some text.\n"), HeadingStart(level=2), Text(text=" Foobar "), HeadingEnd(), Text(text=" baz")]
+output: [Text(text="This is some text.\n== Foobar == baz")]
+
+---
+
+name:   text_after_later_end
+label:  invalid headings: text on the same line after the last end
+input:  "== Foo == bar == baz\nbuzz"
+output: [Text(text="== Foo == bar == baz\nbuzz")]
+
+---
+
+name:   space_after
+label:  a heading with only spaces after it on the same line, and an invalid one with text after the spaces
+input:  "== Foo == \t\n== Bar == \tbaz"
+output: [HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), Text(text=" \t\n== Bar == \tbaz")]
+
+---
+
+name:   carriage_return_after
+label:  a heading in a text with the line ends of Windows, and an invalid one with text after it
+input:  "== Foo ==\r\nbar\r\n== Baz == buzz\r\n"
+output: [HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), Text(text="\r\nbar\r\n== Baz == buzz\r\n")]
+
+---
+
+name:   comment_after
+label:  a heading with a comment after it on the same line, which may go on after it
+input:  "== Foo == <!-- bar\n --> \nbaz"
+output: [HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), Text(text=" "), CommentStart(), Text(text=" bar\n "), CommentEnd(), Text(text=" \nbaz")]
+
+---
+
+name:   markup_after
+label:  headings with something after them on the same line that may leave nothing visible
+input:  "== Foo == __NOTOC__\n== Bar == {{baz}}\n== Baz ==<!-- foo --></noinclude>\n== Foobar == <ref>foo</ref>"
+output: [HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), Text(text=" __NOTOC__\n"), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), Text(text=" "), TemplateOpen(), Text(text="baz"), TemplateClose(), Text(text="\n"), HeadingStart(level=2), Text(text=" Baz "), HeadingEnd(), CommentStart(), Text(text=" foo "), CommentEnd(), Text(text="</noinclude>\n"), HeadingStart(level=2), Text(text=" Foobar "), HeadingEnd(), Text(text=" "), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(), Text(text="ref"), TagCloseClose()]
+
+---
+
+name:   html_entity_after
+label:  invalid headings: a space as a HTML entity on the same line after
+input:  "== Foobar ==&nbsp;"
+output: [Text(text="== Foobar =="), HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd()]
 
 ---
 
