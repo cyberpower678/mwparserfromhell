@@ -171,12 +171,10 @@ class Template(Node):
         whitespace from before its content and the second containing whitespace
         from after its content.
         """
-        sval = str(value)
-        if sval.isspace():
-            before, after = "", sval
-        else:
-            before = sval[: len(sval) - len(sval.lstrip())]
-            after = sval[len(sval.rstrip()) :]
+        text = str(value)
+        after = text[len(text.rstrip()) :]
+        text = text[: len(text) - len(after)]
+        before = text[: len(text) - len(text.lstrip())]
         value.nodes = [Text(before), Text(after)]
 
     @staticmethod
@@ -366,31 +364,28 @@ class Template(Node):
             for param in self.params[index:]
         )
 
-    def _remove_exact(self, needle: Parameter, keep_field: bool) -> None:
-        """Remove a specific parameter, *needle*, from the template."""
-        for i, param in enumerate(self.params):
-            if param is needle:
-                if keep_field:
-                    self._blank_param_value(param.value)
-                else:
-                    self._fix_dependendent_params(i)
-                    self.params.pop(i)
-                return
-        raise ValueError(needle)
+    def _remove_all(self, indexes: list[int]) -> None:
+        """Remove the parameters at *indexes*, which are in ascending order.
 
-    def _should_remove(self, i: int, name: str) -> bool:
-        """Look ahead for a parameter with the same name, but hidden.
-
-        If one exists, we should remove the given one rather than blanking it.
+        If the last one is among them, the closing braces keep the whitespace in front
+        of them, unless it would become a part of a value with a hidden key. If there
+        is only a pipe, as in ``|}}`` on a line of its own, they keep that line.
         """
-        if self.params[i].showkey:
-            following = self.params[i + 1 :]
-            better_matches = [
-                self._clean_name(after.name) == name and not after.showkey
-                for after in following
-            ]
-            return any(better_matches)
-        return False
+        if not indexes:
+            return
+        at_end = indexes[-1] == len(self.params) - 1
+        end = self._get_spacing(self.params[-1].value)[1] if at_end else ""
+        only_pipe = not self.params[-1].strip()
+        for i in indexes:
+            self._fix_dependendent_params(i)
+        for i in reversed(indexes):
+            self.params.pop(i)
+        if at_end and self.params and self.params[-1].showkey:
+            value = self.params[-1].value
+            if not only_pipe or "\n" not in self._get_spacing(value)[1]:
+                self._change_end(value, end)
+            if self._ends_with_brace(value):
+                value.append(" ")
 
     @property
     def name(self) -> Wikicode:
@@ -516,8 +511,7 @@ class Template(Node):
             existing = self.get(name)
             if showkey is not None:
                 if showkey:  # Hidden numbers after this one would change
-                    i = next(i for i, p in enumerate(self.params) if p is existing)
-                    self._fix_dependendent_params(i)
+                    self._fix_dependendent_params(self._index_of(existing))
                 existing.showkey = showkey
             if not existing.showkey:
                 value = self._surface_escape(value, "=")
@@ -601,7 +595,8 @@ class Template(Node):
         When removing a parameter with a hidden name, subsequent parameters
         with hidden names will be made visible. For example, removing ``bar``
         from ``{{foo|bar|baz}}`` produces ``{{foo|2=baz}}`` because
-        ``{{foo|baz}}`` is incorrect.
+        ``{{foo|baz}}`` is incorrect. When removing the last parameter, the
+        closing braces keep the whitespace in front of them.
 
         If the parameter shows up multiple times in the template and *param* is
         not a :class:`.Parameter` object, we will remove all instances of it
@@ -609,31 +604,27 @@ class Template(Node):
         hidden name, if it exists, or the first instance).
         """
         if isinstance(param, Parameter):
-            self._remove_exact(param, keep_field)
-            return
-
-        name = self._clean_name(param)
-        removed = False
-        to_remove = []
-
-        for i, par in enumerate(self.params):
-            if self._clean_name(par.name) == name:
-                if keep_field:
-                    if self._should_remove(i, name):
-                        to_remove.append(i)
-                    else:
-                        self._blank_param_value(par.value)
-                        keep_field = False
-                else:
-                    self._fix_dependendent_params(i)
-                    to_remove.append(i)
-                if not removed:
-                    removed = True
-
-        if not removed:
-            raise ValueError(name)
-        for i in reversed(to_remove):
-            self.params.pop(i)
+            indexes = next(
+                ([i] for i, par in enumerate(self.params) if par is param), []
+            )
+        else:
+            param = self._clean_name(param)
+            indexes = [
+                i
+                for i, par in enumerate(self.params)
+                if self._clean_name(par.name) == param
+            ]
+        if not indexes:
+            raise ValueError(param)
+        kept = None
+        if keep_field:
+            hidden = [i for i in indexes if not self.params[i].showkey]
+            index = hidden[0] if hidden else indexes[0]
+            indexes.remove(index)
+            kept = self.params[index]
+        self._remove_all(indexes)
+        if kept is not None:
+            self._blank_param_value(kept.value)
 
     def __delitem__(self, param: Parameter | str) -> None:
         return self.remove(param)
