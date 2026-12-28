@@ -522,6 +522,90 @@ output: [Text(text="[http:// Example]")]
 
 ---
 
+name:   no_host
+label:  a free link without a host, before a right angle
+input:  "http://>hostname</phpMyAdmin/"
+output: [Text(text="http://>hostname</phpMyAdmin/")]
+
+---
+
+name:   no_host_quotes
+label:  free links without a host, before a double quote and before italics
+input:  "http://\"a\" http://''b''"
+output: [Text(text="http://\"a\" http://"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="b"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   no_host_tag
+label:  a free link without a host, before a tag
+input:  "http://<b>a</b>"
+output: [Text(text="http://"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="a"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   no_host_punctuation
+label:  free links without a host, but with punctuation that is excluded
+input:  "http://. mailto:;\\:!?), http://."
+output: [Text(text="http://. mailto:;\\:!?), http://.")]
+
+---
+
+name:   host_after_punctuation
+label:  punctuation before the host, as the host if it is included, and without a host
+input:  "http://.a. http://)(. [http://. b] [mailto:?] http://)."
+output: [ExternalLinkOpen(brackets=False), Text(text="http://.a"), ExternalLinkClose(), Text(text=". "), ExternalLinkOpen(brackets=False), Text(text="http://)("), ExternalLinkClose(), Text(text=". "), ExternalLinkOpen(brackets=True), Text(text="http://."), ExternalLinkSeparator(), Text(text="b"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="mailto:?"), ExternalLinkClose(), Text(text=" http://).")]
+
+---
+
+name:   slashes_as_host
+label:  nothing but slashes after schemes that don't need them
+input:  "mailto:// [mailto:// a] [news://] [mailto://\"b\"]"
+output: [ExternalLinkOpen(brackets=False), Text(text="mailto://"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="mailto://"), ExternalLinkSeparator(), Text(text="a"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="news://"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="mailto://"), ExternalLinkSeparator(suppress_space=True), Text(text="\"b\""), ExternalLinkClose()]
+
+---
+
+name:   host_after_comment
+label:  a comment between the scheme and the host, and something that is no comment
+input:  "http://<!--a-->b [http://<!--c-->d] http://<!-e"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://"), CommentStart(), Text(text="a"), CommentEnd(), Text(text="b"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="http://"), CommentStart(), Text(text="c"), CommentEnd(), Text(text="d"), ExternalLinkClose(), Text(text=" http://<!-e")]
+
+---
+
+name:   no_host_brackets
+label:  bracketed links without a host, before a double quote, another bracket, italics, and a tag
+input:  "[http://\"a\" b] [//[x] d] [http://''e'' f] [mailto:<b>g</b> h]"
+output: [Text(text="[http://\"a\" b] [//[x] d] [http://"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="e"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text=" f] [mailto:"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="g"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text=" h]")]
+
+---
+
+name:   no_host_brackets_right_angle
+label:  links without a host, before a right angle, which MediaWiki accepts only in brackets
+input:  "[http://>a b] http://>c"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://"), ExternalLinkSeparator(suppress_space=True), Text(text=">a b"), ExternalLinkClose(), Text(text=" http://>c")]
+
+---
+
+name:   no_host_in_template
+label:  free links without a host in parameters of a template and in an argument
+input:  "{{a|http://|http://=b|c=http://.}}{{{d|http://}}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="http://"), TemplateParamSeparator(), Text(text="http://"), TemplateParamEquals(), Text(text="b"), TemplateParamSeparator(), Text(text="c"), TemplateParamEquals(), Text(text="http://."), TemplateClose(), ArgumentOpen(), Text(text="d"), ArgumentSeparator(), Text(text="http://"), ArgumentClose()]
+
+---
+
+name:   no_host_in_other_markup
+label:  free links without a host in a heading, a wikilink, a tag, and a table
+input:  "==http://==\n[[a|http://]]<ref>http://</ref>\n{|\n| http://\n|}"
+output: [HeadingStart(level=2), Text(text="http://"), HeadingEnd(), Text(text="\n"), WikilinkOpen(), Text(text="a"), WikilinkSeparator(), Text(text="http://"), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="http://"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" http://\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
+name:   no_host_in_term
+label:  a scheme without a host in the term of a description list
+input:  ";http://\"a\":b"
+output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Text(text="http"), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="//\"a\":b")]
+
+---
+
 name:   url_preceded_by_non_word_character
 label:  non-word character immediately before a valid URL
 input:  "svn+ssh://server.domain.com:/reponame"

@@ -486,11 +486,12 @@ class Tokenizer:
             self._emit_text(":")
             self._head += 1
             slashes = self._read() == self._read(1) == "/"
-            if slashes:
-                self._emit_text("//")
-                self._head += 2
             if not is_scheme(scheme, slashes):
                 self._fail_route()
+            # Slashes that are not required are a part of the address instead:
+            if not is_scheme(scheme, slashes=False):
+                self._emit_text("//")
+                self._head += 2
 
     def _parse_free_uri_scheme(self):
         """Parse the URI scheme of a free (no brackets) external link."""
@@ -515,7 +516,8 @@ class Tokenizer:
         self._push(self._context | contexts.EXT_LINK_URI)
         self._emit_text(scheme)
         self._emit_text(":")
-        if slashes:
+        # Slashes that are not required are a part of the address instead:
+        if not is_scheme(scheme, slashes=False):
             self._emit_text("//")
             self._head += 2
 
@@ -556,17 +558,35 @@ class Tokenizer:
             or (this == nxt == after == "}" and ctx & contexts.ARGUMENT)
         )
 
+    def _is_host_missing(self, brackets, punct):
+        """Return whether nothing that can be a host follows after a URI scheme."""
+        reset = self._head
+        this = self._read(strict=True)
+        while all(char in punct for char in this):
+            # Punctuation is not a part of the link if there is nothing after it
+            self._head += 1
+            this = self._read(strict=True)
+        nxt = self._read(1)
+        if " " in this:
+            missing = all(char in punct for char in this.split(" ", 1)[0])
+        elif this == "<" and nxt == "!" and self._read(2) == self._read(3) == "-":
+            missing = False  # The host can be after a comment
+        elif this == ">":
+            missing = not brackets
+        else:
+            missing = self._is_uri_end(this, nxt)
+        self._head = reset
+        return missing
+
     def _really_parse_external_link(self, brackets):
         """Really parse an external link."""
         if brackets:
             self._parse_bracketed_uri_scheme()
-            invalid = ("\n", " ", "]")
             punct = ()
         else:
             self._parse_free_uri_scheme()
-            invalid = ("\n", " ", "[", "]")
             punct = tuple(",;\\.:!?)")
-        if (this := self._read()) is END or this[0] in invalid:
+        if self._is_host_missing(brackets, punct):
             self._fail_route()
         tail = ""
         while True:
