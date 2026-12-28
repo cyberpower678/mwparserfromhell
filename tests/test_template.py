@@ -707,6 +707,13 @@ def test_update_order(text, params, position, expected):
     assert expected == node2
 
 
+def test_add_long_number():
+    """test that a name can have more digits than int() accepts"""
+    node = parse("{{a|b}}").filter_templates()[0]
+    node.add("9" * 5000, "c")
+    assert "{{a|b|" + "9" * 5000 + "=c}}" == node
+
+
 def test_remove():
     """test Template.remove()"""
     node1 = Template(wraptext("foobar"))
