@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Mapping
+from copy import copy
 from string import whitespace
 from typing import (
     TYPE_CHECKING,
@@ -120,18 +121,31 @@ class Template(Node):
             start = name.find("<!--", end)
         return ("".join(parts) + name[end:]).strip()
 
-    @staticmethod
-    def _surface_escape(code: Wikicode, char: str) -> None:
+    @classmethod
+    def _surface_escape(cls, code: Wikicode, char: str) -> Wikicode:
         """Return *code* with *char* escaped as an HTML entity.
 
         The main use of this is to escape pipes (``|``) or equal signs (``=``)
         in parameter names or values so they are not mistaken for new
-        parameters.
+        parameters. The object itself stays as it is, because it can be in use
+        elsewhere.
         """
-        replacement = str(HTMLEntity(value=ord(char)))
-        for node in code.filter_text(recursive=False):
-            if char in node:
-                code.replace(node, node.replace(char, replacement), False)
+        if char not in code:
+            return code
+        nodes: list[Node] = []
+        for node in code.nodes:
+            if isinstance(node, ExternalLink) and char in node:
+                node = copy(node)  # It can be of a class with more in it
+                node.url = cls._surface_escape(node.url, char)
+                node.title = node.title and cls._surface_escape(node.title, char)
+            elif isinstance(node, Text) and char in node:
+                first, *rest = str(node).split(char)
+                nodes.append(Text(first))
+                for text in rest:
+                    nodes += [HTMLEntity(value=ord(char)), Text(text)]
+                continue
+            nodes.append(node)
+        return parse_anything([node for node in nodes if str(node)])
 
     @staticmethod
     def _select_theory(theories: Mapping[T, int]) -> T | None:
@@ -454,7 +468,10 @@ class Template(Node):
 
         *name* and *value* can be anything parsable by
         :func:`.utils.parse_anything`; pipes and equal signs are automatically
-        escaped from *value* when appropriate.
+        escaped from *value* when appropriate. This is only done in text and in
+        links. A pipe in formatting, in a tag, or in a table still ends the parameter
+        on the wiki, and all other markup in *value* works as usual. So escape a text
+        first if it comes from somewhere else, like the title of a web page.
 
         If *name* is already a parameter in the template, we'll replace its
         value.
@@ -488,7 +505,7 @@ class Template(Node):
         """
         # The given object stays as it is, because it can be in use elsewhere
         name, value = parse_anything(name), parse_anything([value])
-        self._surface_escape(value, "|")
+        value = self._surface_escape(value, "|")
 
         if self.has(name):
             for param in self.params:
@@ -500,7 +517,7 @@ class Template(Node):
             if showkey is not None:
                 existing.showkey = showkey
             if not existing.showkey:
-                self._surface_escape(value, "=")
+                value = self._surface_escape(value, "=")
             if preserve_spacing and existing.showkey:
                 before_v, after_v = map(str, existing.value.nodes)
                 if existing is self.params[-1] and self._ends_with_brace(value):
@@ -532,7 +549,7 @@ class Template(Node):
             else:
                 showkey = True
         if not showkey:
-            self._surface_escape(value, "=")
+            value = self._surface_escape(value, "=")
 
         if preserve_spacing and showkey:
             before_n, after_n = self._get_spacing_conventions(use_names=True)
