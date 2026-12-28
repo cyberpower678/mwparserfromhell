@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import operator
 import re
 from collections.abc import Callable, Generator, Iterable
 from enum import Enum
@@ -438,8 +439,9 @@ class Wikicode(StringMixIn):
         includes strings or other :class:`.Wikicode` or :class:`.Node` objects.
         """
         nodes = parse_anything(value).nodes
-        for node in reversed(nodes):
-            self.nodes.insert(index, node)
+        # As in a list, an index past an end means this end, also that of a section.
+        index = slice(operator.index(index), None).indices(len(self.nodes))[0]
+        self.nodes[index:index] = nodes
 
     def insert_before(
         self, obj: Node | Wikicode | str, value: Any, recursive: bool = True
@@ -520,9 +522,7 @@ class Wikicode(StringMixIn):
 
         *value* can be anything parsable by :func:`.parse_anything`.
         """
-        nodes = parse_anything(value).nodes
-        for node in nodes:
-            self.nodes.append(node)
+        self.nodes.extend(parse_anything(value).nodes)
 
     def remove(self, obj: Node | Wikicode | str, recursive: bool = True) -> None:
         """Remove *obj* from the list of nodes.

@@ -179,6 +179,26 @@ def test_insert():
     code3.insert(-1000, "derp")
     assert "derp{{foo}}bar[[baz]]" == code3
 
+    # Several nodes keep their order wherever they are inserted
+    code4 = parse("{{foo}}{{bar}}")
+    code4.insert(-1, "a{{b}}")
+    assert "{{foo}}a{{b}}{{bar}}" == code4
+    code4.insert(1000, "[[c]]d")
+    code4.insert(-1000, "{{{e}}}f")
+    assert "{{{e}}}f{{foo}}a{{b}}{{bar}}[[c]]d" == code4
+    with pytest.raises(TypeError):
+        code4.insert(None, "g")  # type: ignore
+    assert "{{{e}}}f{{foo}}a{{b}}{{bar}}[[c]]d" == code4
+
+    # The same in a section, which has other nodes before and after it
+    code5 = parse("{{foo}}\n== bar ==\n[[baz]]\n== spam ==\n")
+    section = code5.get_sections()[1]
+    section.insert(-1, "a{{b}}")
+    section.insert(1000, "[[c]]d")
+    section.insert(-1000, "{{{e}}}f")
+    assert "{{{e}}}f== bar ==\n[[baz]]a{{b}}\n[[c]]d" == section
+    assert "{{foo}}\n" + str(section) + "== spam ==\n" == code5
+
 
 def _test_search(meth, expected):
     """Base test for insert_before(), insert_after(), and replace()."""
@@ -354,6 +374,18 @@ def test_append():
     assert "Have a {{template}}{{{argument}}} foo" == code
     with pytest.raises(ValueError):
         code.append(slice(0, 1))
+
+
+def test_add_to_itself():
+    """a page can get another copy of itself or of one of its sections"""
+    text = "a\n== h ==\nb\n== i ==\nc"
+    for i, expected in enumerate([text, "a\n", "== h ==\nb\n", "== i ==\nc"]):
+        page = parse(text)
+        page.insert(0, [page, *page.get_sections()][i])
+        assert expected + text == page
+        page = parse(text)
+        page.append([page, *page.get_sections()][i])
+        assert text + expected == page
 
 
 def test_remove():
