@@ -446,6 +446,13 @@ output: [Text(text="junk </ref>")]
 
 ---
 
+name:   incomplete_close_before_italics
+label:  incomplete tags: a close tag that ends at a left angle, before italics
+input:  "<b></<''a'''"
+output: [Text(text="<b></<"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="a'"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
 name:   incomplete_no_tag_name_open
 label:  incomplete tags: no tag name within brackets; just an open
 input:  "junk <>"
