@@ -75,6 +75,14 @@ def test_strip_long_number():
     assert code.filter_wikilinks()[0].title.matches("ab")
 
 
+@pytest.mark.parametrize("number", ["D800", "dfff", "DC12"])
+def test_strip_surrogate(number):
+    """what is no character should not end up in a text that has to be saved"""
+    assert "a\ufffdb" == parse(f"a&#x{number};b").strip_code()
+    assert "\ufffd" == HTMLEntity(int(number, 16), False, False).normalize()
+    assert f"a&#x{number};b" == str(parse(f"a&#x{number};b"))
+
+
 def test_showtree():
     """test HTMLEntity.__showtree__()"""
     output = []

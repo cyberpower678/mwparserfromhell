@@ -168,4 +168,6 @@ class HTMLEntity(Node):
         except ValueError:
             # It refuses thousands of decimal digits, even if nearly all are zeros
             number = int(self.value.lstrip("0") or "0", base)
+        if 0xD800 <= number <= 0xDFFF:
+            return "\ufffd"  # This is no character, and could not be saved as UTF-8
         return chr(number)
