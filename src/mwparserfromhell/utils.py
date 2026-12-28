@@ -32,6 +32,9 @@ from typing import Any
 
 if typing.TYPE_CHECKING:
     from .wikicode import Wikicode
+else:
+    # Its module imports this one, so the first call of parse_anything() sets it.
+    Wikicode = None
 
 
 def parse_anything(
@@ -49,14 +52,19 @@ def parse_anything(
 
     Additional arguments are passed directly to :meth:`.Parser.parse`.
     """
-    # pylint: disable=cyclic-import,import-outside-toplevel
+    # pylint: disable=cyclic-import,import-outside-toplevel,global-statement
+    global Wikicode
+    if Wikicode is None:
+        from .wikicode import Wikicode
+    if isinstance(value, Wikicode):
+        return value
+
+    # Nearly all values are Wikicode already. The others wait for these imports, which
+    # take a while even if there is nothing left to import.
     from .nodes import Node
     from .parser import Parser
     from .smart_list import SmartList
-    from .wikicode import Wikicode
 
-    if isinstance(value, Wikicode):
-        return value
     if isinstance(value, Node):
         return Wikicode(SmartList([value]))
     if isinstance(value, str):

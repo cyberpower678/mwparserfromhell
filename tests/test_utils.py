@@ -55,6 +55,14 @@ def test_parse_anything_valid(test, valid):
     assert_wikicode_equal(valid, parse_anything(test))
 
 
+def test_parse_anything_without_imports(monkeypatch):
+    """Wikicode should be returned at once, as import statements take a while"""
+    code = parse_anything("foobar")
+    with monkeypatch.context() as context:
+        context.delattr("builtins.__import__")
+        assert parse_anything(code) is code
+
+
 @pytest.mark.parametrize(
     "invalid", [Ellipsis, object, object(), type, ["foo", [object]]]
 )
