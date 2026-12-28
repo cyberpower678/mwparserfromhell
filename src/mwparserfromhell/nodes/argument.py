@@ -85,7 +85,7 @@ class Argument(Node):
 
         This will be ``None`` if the argument wasn't defined with one. The
         MediaWiki parser handles this by rendering the argument itself in the
-        result, complete braces. To have the argument render as nothing, set
+        result, with its braces. To have the argument render as nothing, set
         default to ``""`` (``{{{arg}}}`` vs. ``{{{arg|}}}``).
         """
         return self._default

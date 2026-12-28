@@ -1139,7 +1139,7 @@ class Wikicode(StringMixIn):
     def get_tree(self) -> str:
         """Return a hierarchical tree representation of the object.
 
-        The representation is a string makes the most sense printed. It is
+        The representation is a string that makes the most sense printed. It is
         built by calling :meth:`_get_tree` on the :class:`.Wikicode` object and
         its children recursively. The end result may look something like the
         following::
