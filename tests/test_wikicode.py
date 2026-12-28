@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pickle
 import re
+from copy import deepcopy
 from functools import partial
 from types import GeneratorType
 from typing import cast
@@ -71,6 +72,61 @@ def test_pickling(protocol: int):
     code = parse("Have a {{template}} and a [[page|link]]")
     enc = pickle.dumps(code, protocol=protocol)
     assert pickle.loads(enc) == code
+
+
+def test_deepcopy():
+    """test that a deep copy is the same tree, but has its own nodes"""
+    text = "{{a|b=c}} [[d|''e'']] <ref name=f>g</ref><br/>\n== h ==\n{{{i|j}}}"
+    code = parse(text)
+    template = code.filter_templates()[0]
+    template.note = [template]  # type: ignore
+    copied = deepcopy(code)
+    assert code.get_tree() == copied.get_tree()
+    template = copied.filter_templates()[0]
+    assert template.note[0] is template  # type: ignore
+    template.add("k", "l")
+    copied.filter_tags()[0].contents = "m"
+    assert text == code
+    tag = copied.filter_tags(matches="<br/>")[0]
+    assert tag.closing_tag is tag.tag
+    section = code.get_sections()[1]
+    deepcopy(section).append("n")
+    assert "== h ==\n{{{i|j}}}" == section
+
+
+@pytest.mark.parametrize(
+    "start, end", [("<b>", "</b>"), ("[[a|", "]]"), ("{{", "|a}}"), ("{{{", "}}}")]
+)
+def test_deepcopy_deep_tree(start, end):
+    """test that a tree can be copied even if it is nested very deeply"""
+    text = start * 100 + "b" + end * 100
+    code = parse(text)
+    copied = deepcopy(code)
+    assert text == copied
+    assert code.get_tree() == copied.get_tree()
+
+
+def test_deepcopy_subclasses():
+    """test that a copy of a tree has what subclasses add to its nodes"""
+
+    class Marked(Text):
+        __slots__ = ("mark",)
+        mark: list[str]
+
+    class Cached(Text):
+        cache: str | None
+
+        def __getstate__(self):
+            return {**vars(self), "cache": None}
+
+    marked, cached = Marked("a"), Cached("b")
+    marked.mark = ["c"]
+    cached.cache = "d"
+    copied = deepcopy(wrap([marked, Template(wrap([cached]))]))
+    assert "a{{b}}" == copied
+    assert ["c"] == copied.nodes[0].mark  # type: ignore
+    assert copied.nodes[0].mark is not marked.mark  # type: ignore
+    assert copied.nodes[1].name.nodes[0].cache is None  # type: ignore
 
 
 def test_get():
