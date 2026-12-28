@@ -20,8 +20,9 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Mapping
+from string import whitespace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -31,6 +32,8 @@ from typing import (
 
 from ..utils import parse_anything
 from ._base import Node
+from .argument import Argument
+from .external_link import ExternalLink
 from .extras import Parameter
 from .html_entity import HTMLEntity
 from .text import Text
@@ -104,7 +107,7 @@ class Template(Node):
                 code.replace(node, node.replace(char, replacement), False)
 
     @staticmethod
-    def _select_theory(theories: dict[str, int]) -> str | None:
+    def _select_theory(theories: Mapping[T, int]) -> T | None:
         """Return the most likely spacing convention given different options.
 
         Given a dictionary of convention options as keys and their occurrence
@@ -135,6 +138,81 @@ class Template(Node):
             after = sval[len(sval.rstrip()) :]
         value.nodes = [Text(before), Text(after)]
 
+    @staticmethod
+    def _get_spacing(code: Wikicode | str) -> tuple[str, str]:
+        """Return the whitespace before and after the content of *code*.
+
+        Spaces in front of a line end do not count, as nobody sees them. Neither
+        does whitespace that MediaWiki keeps, such as a non-breaking space.
+        """
+        text = str(code)
+        content = text.rstrip(whitespace)
+        after = text[len(content) :]
+        if "\n" in after:
+            after = after.lstrip(" \t")
+            content = text[: len(text) - len(after)]
+        before = content[: len(content) - len(content.lstrip(whitespace))]
+        return before, after
+
+    @staticmethod
+    def _ends_with_heading(text: str) -> bool:
+        """Return whether the last line of *text* starts with an equal sign.
+
+        MediaWiki does not see a pipe or closing braces in such a line.
+        """
+        _, line_end, line = text.rpartition("\n")
+        return bool(line_end) and line.startswith("=")
+
+    @classmethod
+    def _add_spacing(
+        cls, before: str | None, code: Wikicode, after: str | None
+    ) -> Wikicode:
+        """Return *code* with whitespace *before* and *after* it.
+
+        Whitespace that *code* has of its own is used instead, except where only the
+        other one has a line end. If both have one, the next line is still indented.
+        """
+        own_before, own_after = cls._get_spacing(code)
+        before, after = before or "", after or ""
+        if own_after and not code.strip(whitespace):
+            before = ""  # There is nothing in between
+        if own_before and ("\n" in own_before or "\n" not in before):
+            before = ""
+        if own_after and (
+            "\n" not in after or ("\n" in own_after and not after.startswith(own_after))
+        ):
+            after = ""
+        before = before.removesuffix(own_before)
+        after = after.removeprefix(own_after)  # This leaves an indentation
+        if cls._ends_with_heading(f"{before}{code}{after}"):
+            after = "\n"
+        parts: list[Wikicode | Text] = [code]
+        if before:
+            parts.insert(0, Text(before))
+        if after:
+            parts.append(Text(after))
+        return parse_anything(parts)
+
+    @classmethod
+    def _change_end(cls, value: Wikicode, space: str) -> None:
+        """Change the whitespace after the content of *value* to *space*."""
+        before, end = cls._get_spacing(value)
+        if "\n" not in space and cls._ends_with_heading(str(value).removesuffix(end)):
+            space = "\n"
+        if space and "\n" not in space and value == before + end:
+            end = str(value)  # One of them is enough if nothing is in between
+        if space.startswith(end):
+            value.append(space[len(end) :])
+            return
+        length, nodes = len(end), value.nodes
+        while length > 0 and isinstance(nodes[-1], Text):
+            # This does not change the old nodes, because others can use them too
+            text = str(nodes.pop())
+            if len(text) > length:
+                nodes.append(Text(text[:-length]))
+            length -= len(text)
+        value.append(space)
+
     def _get_spacing_conventions(
         self, use_names: bool
     ) -> tuple[str | None, str | None]:
@@ -149,24 +227,72 @@ class Template(Node):
         for param in self.params:
             if not param.showkey:
                 continue
-            if use_names:
-                component = str(param.name)
-            else:
-                component = str(param.value)
-            content = component.lstrip()
-            before = component[: len(component) - len(content)]
-            after = content[len(content.rstrip()) :]
-            if not use_names and component.isspace() and "\n" in before:
-                # If the value is empty, we expect newlines in the whitespace
-                # to be after the content, not before it:
-                before, after = before.split("\n", 1)
-                after = "\n" + after
-            before_theories[before] += 1
+            text = str(param.name if use_names else param.value)
+            before, after = self._get_spacing(text)
+            if before or text.strip():
+                # The space in front of an empty value is often left out
+                before_theories[before] += 1
+            elif after and "\n" not in after:
+                continue  # This can also be the space in front of an empty value
+            if not use_names and param is self.params[-1]:
+                # Unlike the other values and the name of the template, the last one
+                # has no pipe after it, so its whitespace says little about them
+                if after_theories:
+                    continue
+                after = self._get_spacing(self.name)[1] or after
             after_theories[after] += 1
 
         before = self._select_theory(before_theories)
         after = self._select_theory(after_theories)
         return before, after
+
+    def _align_name(self, name: str, space: str | None) -> str | None:
+        """Return the whitespace between a new *name* and its equal sign.
+
+        If the equal signs of the other parameters are in one column, the new one
+        goes there too. Otherwise, this is *space*, the most common whitespace.
+        """
+        names = [str(param.name) for param in self.params if param.showkey]
+        widths = Counter(len(other) for other in names)
+        width = self._select_theory(widths)
+        same = sum(self._get_spacing(other)[1] == space for other in names)
+        if width is None or widths[width] <= same or "\n" not in str(self):
+            return space
+        return " " * max(width - len(name), 1)
+
+    def _move_end(self, space: str | None, value: Wikicode) -> str | None:
+        """Return the whitespace before the closing braces for a new *value*.
+
+        The parameter that has been the last one gets *space* there instead, since
+        a pipe follows it now. If its key is hidden, it keeps the whitespace, which
+        is a part of its value then.
+        """
+        if not self.params:
+            return None
+        last = self.params[-1]
+        end = self._get_spacing(last.value)[1]
+        if not last.showkey:
+            return end
+        if "\n" in self._get_spacing(value)[1]:  # That can be in front of the braces
+            if space is not None and not (space and end.endswith(space)):
+                self._change_end(last.value, space)
+            return None
+        if not space and "\n" not in end and last.value == end:
+            return ""  # This is in front of an empty value
+        if space is None:
+            return end.lstrip(" \t")  # Only keep the line end
+        self._change_end(last.value, space)
+        return end
+
+    @staticmethod
+    def _ends_with_brace(code: Wikicode) -> bool:
+        """Return whether *code* ends with a brace that could close the template."""
+        nodes = code.nodes
+        if nodes and isinstance(nodes[-1], ExternalLink) and not nodes[-1].brackets:
+            nodes = nodes[-1].url.nodes
+        if not nodes or isinstance(nodes[-1], (Argument, Template)):
+            return False
+        return nodes[-1].endswith("}")
 
     def _fix_dependendent_params(self, i: int) -> None:
         """Unhide keys if necessary after removing the param at index *i*."""
@@ -326,9 +452,13 @@ class Template(Node):
         If *preserve_spacing* is ``True``, we will try to preserve whitespace
         conventions around the parameter, whether it is new or we are updating
         an existing value. It is disabled for parameters with hidden keys,
-        since MediaWiki doesn't strip whitespace in this case.
+        since MediaWiki doesn't strip whitespace in this case. Whitespace that
+        *name* or *value* has at an end is used there instead. A new parameter at
+        the end can also change the whitespace after the value before it, which
+        has a pipe after it from then on.
         """
-        name, value = parse_anything(name), parse_anything(value)
+        # The given object stays as it is, because it can be in use elsewhere
+        name, value = parse_anything(name), parse_anything([value])
         self._surface_escape(value, "|")
 
         if self.has(name):
@@ -338,14 +468,12 @@ class Template(Node):
                 existing.showkey = showkey
             if not existing.showkey:
                 self._surface_escape(value, "=")
-            nodes: list[Node | None] = list(existing.value.nodes)
             if preserve_spacing and existing.showkey:
-                for i in range(2):  # Ignore empty text nodes
-                    if not nodes[i]:
-                        nodes[i] = None
-                existing.value = parse_anything([nodes[0], value, nodes[1]])
-            else:
-                existing.value = value
+                before_v, after_v = map(str, existing.value.nodes)
+                if existing is self.params[-1] and self._ends_with_brace(value):
+                    after_v = after_v or " "
+                value = self._add_spacing(before_v, value, after_v)
+            existing.value = value
             return existing
 
         if before is not None:
@@ -376,8 +504,15 @@ class Template(Node):
         if preserve_spacing and showkey:
             before_n, after_n = self._get_spacing_conventions(use_names=True)
             before_v, after_v = self._get_spacing_conventions(use_names=False)
-            name = parse_anything([before_n, name, after_n])
-            value = parse_anything([before_v, value, after_v])
+            name = self._add_spacing(before_n, name, None)
+            name = self._add_spacing(None, name, self._align_name(str(name), after_n))
+            if index == len(self.params):
+                after_v = self._move_end(after_v, value)
+                if not after_v and self._ends_with_brace(value):
+                    after_v = " "
+            if not value and after_v and "\n" not in after_v:
+                before_v = None  # One of them is enough if nothing is in between
+            value = self._add_spacing(before_v, value, after_v)
 
         param = Parameter(name, value, showkey)
         self.params.insert(index, param)
