@@ -111,10 +111,10 @@ class Wikicode(StringMixIn):
                 yield from sub
 
     @staticmethod
-    def _slice_replace(code: Wikicode, index: slice, old: str, new: str) -> None:
+    def _slice_replace(code: Wikicode, index: slice, old: str, new: Any) -> None:
         """Replace the string *old* with *new* across *index* in *code*."""
         nodes = [str(node) for node in code.get(index)]
-        substring = "".join(nodes).replace(old, new)
+        substring = "".join(nodes).replace(old, str(parse_anything(new)))
         code.nodes[index] = parse_anything(substring).nodes
 
     @staticmethod
@@ -466,7 +466,7 @@ class Wikicode(StringMixIn):
                     context.insert(index.start, value)
                 else:
                     obj = str(obj)
-                    self._slice_replace(context, index, obj, str(value) + obj)
+                    self._slice_replace(context, index, obj, [value, obj])
 
     def insert_after(
         self, obj: Node | Wikicode | str, value: Any, recursive: bool = True
@@ -491,7 +491,7 @@ class Wikicode(StringMixIn):
                     context.insert(index.stop, value)
                 else:
                     obj = str(obj)
-                    self._slice_replace(context, index, obj, obj + str(value))
+                    self._slice_replace(context, index, obj, [obj, value])
 
     def replace(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, obj: Node | Wikicode | str, value: Any, recursive: bool = True
@@ -515,7 +515,7 @@ class Wikicode(StringMixIn):
                 if exact:
                     context.nodes[index] = parse_anything(value).nodes
                 else:
-                    self._slice_replace(context, index, str(obj), str(value))
+                    self._slice_replace(context, index, str(obj), value)
 
     def append(self, value: Any) -> None:
         """Insert *value* at the end of the list of nodes.
