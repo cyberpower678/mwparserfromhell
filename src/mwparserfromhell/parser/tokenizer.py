@@ -882,23 +882,24 @@ class Tokenizer:
             self._emit_all(self._pop())
 
     def _parse_comment(self):
-        """Parse an HTML comment at the head of the wikicode string."""
+        """Parse an HTML comment at the head of the wikicode string.
+
+        If it is never closed, it goes on to the end of the string.
+        """
         position = self._get_line_position()
         self._head += 4
-        reset = self._head - 1
         self._push()
         while True:
             this = self._read()
-            if this == END:
-                self._pop()
-                self._head = reset
-                self._emit_text("<!--")
-                return
-            if this == self._read(1) == "-" and self._read(2) == ">":
+            if this is END or (this == self._read(1) == "-" and self._read(2) == ">"):
                 self._emit_first(tokens.CommentStart())
-                self._emit(tokens.CommentEnd())
+                if this is END:
+                    self._emit(tokens.CommentEnd(implicit=True))
+                    self._head -= 1
+                else:
+                    self._emit(tokens.CommentEnd())
+                    self._head += 2
                 self._emit_all(self._pop())
-                self._head += 2
                 self._comment_end = self._head + 1
                 self._comment_position = position
                 if self._context & contexts.FAIL_NEXT:

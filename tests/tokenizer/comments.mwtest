@@ -22,21 +22,56 @@ output: [CommentStart(), Text(text=" foo{{bar}}[[basé\n\n]{}{}{}{}]{{{{{{haha{{
 name:   incomplete_blank
 label:  a comment that doesn't close
 input:  "<!--"
-output: [Text(text="<!--")]
+output: [CommentStart(), CommentEnd(implicit=True)]
 
 ---
 
 name:   incomplete_text
 label:  a comment that doesn't close, with text
 input:  "<!-- foo"
-output: [Text(text="<!-- foo")]
+output: [CommentStart(), Text(text=" foo"), CommentEnd(implicit=True)]
 
 ---
 
 name:   incomplete_partial_close
 label:  a comment that doesn't close, with a partial close
 input:  "<!-- foo --\x01>"
-output: [Text(text="<!-- foo --\x01>")]
+output: [CommentStart(), Text(text=" foo --\x01>"), CommentEnd(implicit=True)]
+
+---
+
+name:   incomplete_with_syntax
+label:  a comment that doesn't close, which hides all that is after it
+input:  "a<!--b-->c<!--d[[e]]\n== f ==\n{{g}}<ref>h</ref>-"
+output: [Text(text="a"), CommentStart(), Text(text="b"), CommentEnd(), Text(text="c"), CommentStart(), Text(text="d[[e]]\n== f ==\n{{g}}<ref>h</ref>-"), CommentEnd(implicit=True)]
+
+---
+
+name:   incomplete_inside_ref
+label:  a comment that doesn't close inside a reference, which hides nothing after that (see issue #256)
+input:  "a<ref>b<!--c</ref>d-->[[e]]"
+output: [Text(text="a"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="b"), CommentStart(), Text(text="c"), CommentEnd(implicit=True), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="d-->"), WikilinkOpen(), Text(text="e"), WikilinkClose()]
+
+---
+
+name:   incomplete_inside_template_inside_ref
+label:  a comment that doesn't close inside a template inside a reference
+input:  "{{a|<ref>{{b|c<!--d}}</ref>|e}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="{{b|c"), CommentStart(), Text(text="d}}"), CommentEnd(implicit=True), TagOpenClose(), Text(text="ref"), TagCloseClose(), TemplateParamSeparator(), Text(text="e"), TemplateClose()]
+
+---
+
+name:   incomplete_inside_url
+label:  a comment that doesn't close inside an external link
+input:  "http://a.b/c<!--d e"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://a.b/c"), CommentStart(), Text(text="d e"), CommentEnd(implicit=True), ExternalLinkClose()]
+
+---
+
+name:   incomplete_inside_everything
+label:  a comment that doesn't close hides the end of all that is around it
+input:  "{{a|b=[[c|''d<!--e'']]}}"
+output: [Text(text="{{a|b=[[c|''d"), CommentStart(), Text(text="e'']]}}"), CommentEnd(implicit=True)]
 
 ---
 

@@ -33,12 +33,15 @@ __all__ = ["Comment"]
 class Comment(Node):
     """Represents a hidden HTML comment, like ``<!-- foobar -->``."""
 
-    def __init__(self, contents: Wikicode | str):
+    _closed = True  # For comments that an older version has pickled
+
+    def __init__(self, contents: Wikicode | str, closed: bool = True):
         super().__init__()
         self.contents = contents
+        self.closed = closed
 
     def __str__(self) -> str:
-        return "<!--" + self.contents + "-->"
+        return "<!--" + self.contents + ("-->" if self.closed else "")
 
     @property
     def contents(self) -> str:
@@ -48,3 +51,18 @@ class Comment(Node):
     @contents.setter
     def contents(self, value: Any) -> None:
         self._contents = str(value)
+
+    @property
+    def closed(self) -> bool:
+        """Whether there is a ``-->`` at the end.
+
+        A comment without one goes on to the end of the page, or of the tag like
+        ``<ref>`` that it is in. MediaWiki hides everything there. (It also ends a
+        comment in ``<includeonly>`` with this tag, but the parser does not.) Check
+        this before you remove comments from a page, or the rest of it can be lost.
+        """
+        return self._closed
+
+    @closed.setter
+    def closed(self, value: bool) -> None:
+        self._closed = bool(value)

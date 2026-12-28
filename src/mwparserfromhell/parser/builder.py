@@ -234,7 +234,7 @@ class Builder:
             token = self._tokens.pop()
             if isinstance(token, tokens.CommentEnd):
                 contents = self._pop()
-                return Comment(contents)
+                return Comment(contents, closed=not token.implicit)
             self._write(self._handle_token(token))
         raise ParserError("_handle_comment() missed a close token")
 

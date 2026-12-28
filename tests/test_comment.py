@@ -24,6 +24,8 @@ Test cases for the Comment node.
 
 from __future__ import annotations
 
+import pickle
+
 import pytest
 
 from mwparserfromhell.nodes import Comment
@@ -33,6 +35,8 @@ def test_str():
     """test Comment.__str__()"""
     node = Comment("foobar")
     assert "<!--foobar-->" == str(node)
+    node2 = Comment("foobar", closed=False)
+    assert "<!--foobar" == str(node2)
 
 
 def test_children():
@@ -63,3 +67,22 @@ def test_contents():
     assert "foobar" == node.contents
     node.contents = "barfoo"
     assert "barfoo" == node.contents
+
+
+def test_closed():
+    """test getter/setter for the closed attribute"""
+    node = Comment("foobar")
+    assert node.closed is True
+    node.closed = False
+    assert node.closed is False
+    node.closed = True
+    assert "<!--foobar-->" == str(node)
+
+
+def test_old_pickle():
+    """test that a comment works if it was pickled without the attribute "closed\""""
+    node = Comment("foobar")
+    del node.__dict__["_closed"]
+    for copied in (node, pickle.loads(pickle.dumps(node))):
+        assert copied.closed is True
+        assert "<!--foobar-->" == str(copied)
