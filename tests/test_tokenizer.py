@@ -489,6 +489,45 @@ def test_interrupt_in_long_tag():
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 @pytest.mark.skipif(
+    sys.platform == "emscripten", reason="requires threads and subprocesses"
+)
+def test_ctokenizer_init_while_busy():
+    """calling __init__() again must not disturb a call that is in progress
+
+    Run in a subprocess because it crashed the interpreter.
+    """
+    program = textwrap.dedent(
+        """
+        import sys
+        import threading
+        from mwparserfromhell.parser._tokenizer import CTokenizer
+
+        sys.setswitchinterval(1e-6)
+        text = "[[a|b]] {{c|d=e}} ''f'' <ref>g</ref> " * 1000
+        expected = CTokenizer().tokenize(text)
+        tokenizer = CTokenizer()
+        results = []
+
+        def run():
+            for _ in range(3):
+                results.append(tokenizer.tokenize(text) == expected)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        while thread.is_alive():
+            tokenizer.__init__()
+        thread.join()
+        assert results == [True] * 3, results
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.skipif(
     not sysconfig.get_config_var("Py_GIL_DISABLED"),
     reason="requires a free-threaded build",
 )

@@ -96,6 +96,11 @@ Tokenizer_init(Tokenizer *self, PyObject *args, PyObject *kwds)
     if (!PyArg_ParseTupleAndKeywords(args, kwds, "", kwlist)) {
         return -1;
     }
+    if (self->text.object) {
+        // This is not the first call. Each use starts from the beginning anyway, and
+        // another thread can be using the tokenizer now.
+        return 0;
+    }
     init_tokenizer_text(&self->text);
     self->topstack = NULL;
     self->head = self->global = self->depth = 0;
