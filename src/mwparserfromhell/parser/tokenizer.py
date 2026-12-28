@@ -846,6 +846,15 @@ class Tokenizer:
         else:
             self._emit_text(text)
 
+    def _is_end_of_single_tag(self):
+        """Return whether the head is at the slash of something like ``<br/ >``."""
+        if self._read() != "/" or not is_single_only("".join(self._textbuffer)):
+            return False
+        delta = 1
+        while isinstance(this := self._read(delta), str) and this.isspace():
+            delta += 1
+        return this == ">"
+
     def _handle_tag_data(self, data, text):
         """Handle all sorts of *text* data inside of an HTML open tag."""
         for chunk in self.tag_splitter.split(text):
@@ -865,7 +874,11 @@ class Tokenizer:
                     self._pop()
                     self._head = data.reset - 1  # Will be auto-incremented
                     return  # Break early
-                self._fail_route()
+                if not self._is_end_of_single_tag():
+                    self._fail_route()
+                # Without a space before it, the slash is an attribute too
+                data.context = data.CX_ATTR_NAME
+                self._push(contexts.TAG_ATTR)
             elif data.context & data.CX_ATTR_READY:
                 data.context = data.CX_ATTR_NAME
                 # A bad route with this context is a quote that is not closed,

@@ -684,6 +684,34 @@ output: [TagOpenOpen(invalid=True), Text(text="br"), TagAttrStart(pad_first=" ",
 
 ---
 
+name:   single_only_space_after_slash
+label:  a tag that can only be single; a space between the slash and the bracket
+input:  "foo<br/ >bar{{baz}}"
+output: [Text(text="foo"), TagOpenOpen(), Text(text="br"), TagAttrStart(pad_first="", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TemplateOpen(), Text(text="baz"), TemplateClose()]
+
+---
+
+name:   single_only_newline_after_slash
+label:  a tag that can only be single; a newline between the slash and the bracket
+input:  "foo<HR/ \n>bar"
+output: [Text(text="foo"), TagOpenOpen(), Text(text="HR"), TagAttrStart(pad_first="", pad_before_eq=" \n", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar")]
+
+---
+
+name:   single_only_double_space_after_slash
+label:  a tag that can only be single; a slash at the beginning and one before a space at the end
+input:  "foo</br/ >bar"
+output: [Text(text="foo"), TagOpenOpen(invalid=True), Text(text="br"), TagAttrStart(pad_first="", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar")]
+
+---
+
+name:   not_single_space_after_slash
+label:  a slash and a space in a tag that needs an end tag, or in front of text; neither of them is a tag
+input:  "foo<ref/ >bar<br/ baz><br/ ></ref>"
+output: [Text(text="foo<ref/ >bar<br/ baz>"), TagOpenOpen(), Text(text="br"), TagAttrStart(pad_first="", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="</ref>")]
+
+---
+
 name:   capitalization
 label:  caps should be ignored within tag names
 input:  "<NoWiKi>{{test}}</nOwIkI>"
