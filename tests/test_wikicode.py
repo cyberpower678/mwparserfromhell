@@ -34,7 +34,7 @@ from typing import cast
 import pytest
 
 from mwparserfromhell import parse
-from mwparserfromhell.nodes import Argument, Heading, Template, Text
+from mwparserfromhell.nodes import Argument, Heading, Node, Tag, Template, Text
 from mwparserfromhell.smart_list import SmartList
 from mwparserfromhell.wikicode import Wikicode
 
@@ -204,6 +204,21 @@ def test_get_ancestors_parent():
         code.get_ancestors(fake)
     with pytest.raises(ValueError):
         code.get_parent(fake)
+
+
+def test_get_children_with_contexts():
+    """other programs use this internal method to find the parent of each node"""
+    code = parse("{{a|b[[c]]}}")
+    found = Wikicode._get_children(code.get(0), contexts=True, parent=code)
+    assert [
+        (code, code.get(0)),
+        ("a", "a"),
+        ("b[[c]]", "b"),
+        ("b[[c]]", "[[c]]"),
+        ("c", "c"),
+    ] == list(found)
+    found = Wikicode._get_children(code.get(0), True, Template, code)
+    assert [(code, code.get(0))] == list(found)
 
 
 def test_insert():
@@ -685,6 +700,65 @@ def test_ifilter_remove_siblings_inside_template_param():
             continue
         code.remove(node)
     assert "{{a|x=}}" == str(code)
+
+
+def test_filter_deep_tree():
+    """filter() should not need a call for each level of a tree"""
+    code = parse("a")
+    for _ in range(3000):
+        code = parse([Tag("b", code)])
+    assert 3000 == len(code.filter_tags())
+    assert 1 == len(code.filter_tags(recursive=code.RECURSE_OTHERS))
+    assert 1 == len(code.filter_text(matches="a"))
+
+
+def test_filter_endless_loop():
+    """a loop that adds to each node that it gets should end with an error"""
+    with pytest.raises(RecursionError):
+        for node in parse("{{a}}").ifilter_templates():
+            node.add("b", "{{c}}")
+
+
+def test_filter_follows_changes():
+    """ifilter() should get to what a loop adds inside of a node, not next to it"""
+    code = parse("a{{b|c[[d]]}}")
+    found = []
+    for node in code.ifilter():
+        found.append(str(node))
+        if node == "{{b|c[[d]]}}":
+            cast(Template, node).add("e", "{{f}}")
+            code.append("{{g}}")
+        elif node == "c":
+            code.replace("[[d]]", "{{g}}")
+    assert ["a", "{{b|c[[d]]}}", "b", "c", "[[d]]", "d", "e", "{{f}}", "f"] == found
+
+
+def test_filter_metaclass():
+    """a type may decide itself which nodes belong to it"""
+
+    class Short(type):
+        def __instancecheck__(cls, instance):
+            return len(str(instance)) == 1
+
+    class ShortNode(Node, metaclass=Short):
+        def __str__(self):
+            return ""
+
+    code = parse("a{{b|cc}}")
+    assert ["a", "b"] == code.filter(forcetype=ShortNode)
+
+
+def test_filter_text_subclass():
+    """a subclass of Text may have children, unlike Text itself"""
+
+    class Annotated(Text):
+        def __children__(self):
+            yield parse("{{note}}")
+
+    code = wrap([Text("a"), Annotated("b")])
+    assert ["{{note}}"] == code.filter_templates()
+    assert ["a", "b", "{{note}}", "note"] == code.filter()
+    assert code.contains(code.filter()[1])
 
 
 def test_get_sections():

@@ -24,7 +24,6 @@ import operator
 import re
 from collections.abc import Callable, Generator, Iterable
 from enum import Enum
-from itertools import chain
 from typing import Any, Literal, TypeVar, cast, overload
 
 from .nodes import (
@@ -39,6 +38,7 @@ from .nodes import (
     Text,
     Wikilink,
 )
+from .smart_list import SmartList
 from .smart_list.list_proxy import ListProxy
 from .string_mixin import StringMixIn
 from .utils import parse_anything
@@ -81,6 +81,7 @@ class Wikicode(StringMixIn):
         contexts: Literal[False] = False,
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[Node]: ...
 
     @overload
@@ -90,6 +91,7 @@ class Wikicode(StringMixIn):
         contexts: Literal[True],
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[tuple[Wikicode | None, Node]]: ...
 
     @staticmethod
@@ -98,17 +100,49 @@ class Wikicode(StringMixIn):
         contexts: bool = False,
         restrict: type | None = None,
         parent: Wikicode | None = None,
+        skip_text: bool = False,
     ) -> Generator[tuple[Wikicode | None, Node] | Node]:
-        """Iterate over all child :class:`.Node`\\ s of a given *node*."""
+        """Iterate over all child :class:`.Node`\\ s of a given *node*.
+
+        With *skip_text*, the :class:`.Text` nodes among them are left out.
+        """
         yield (parent, node) if contexts else node
         if restrict and isinstance(node, restrict):
             return
-        for code in node.__children__():
-            # Snapshot children so removing a node during ifilter/filter
-            # iteration does not skip the following sibling (#241).
-            for child in list(code.nodes):
-                sub = Wikicode._get_children(child, contexts, restrict, code)
-                yield from sub
+        # One generator goes through the whole tree. It keeps the lists of nodes that
+        # are left here, the rest of the current one, and the same for all nodes above.
+        codes = iter(node.__children__())
+        code, nodes = None, iter(())
+        above = []
+        while True:
+            for child in nodes:
+                if type(child) is not Text:  # Text has no children.
+                    yield (code, child) if contexts else child
+                    if not restrict or not isinstance(child, restrict):
+                        above.append((codes, code, nodes))
+                        if len(above) > 10_000:
+                            # The loop adds to each node that it gets, or a node is
+                            # inside of itself. This would never end.
+                            raise RecursionError("nodes are nested too deeply")
+                        codes = iter(child.__children__())
+                        break
+                elif not skip_text:
+                    yield (code, child) if contexts else child
+            for code in codes:
+                nodes = code.nodes
+                if skip_text:
+                    for child in nodes:
+                        if type(child) is not Text:
+                            break
+                    else:
+                        continue
+                # Go over a copy, so that a loop may remove the node it is at. (#241)
+                nodes = iter(nodes.copy() if type(nodes) is SmartList else list(nodes))
+                break
+            else:
+                if not above:
+                    return
+                codes, code, nodes = above.pop()
 
     @staticmethod
     def _slice_replace(code: Wikicode, index: slice, old: str, new: Any) -> None:
@@ -153,22 +187,30 @@ class Wikicode(StringMixIn):
         node itself, but will still contain it.
         """
         match = self._build_matcher(matches, flags)
-        inodes: Iterable[tuple[int, Node]]
         if recursive:
             restrict = forcetype if recursive == self.RECURSE_OTHERS else None
-
-            def getter(i: int, node: Node) -> Generator[tuple[int, Node]]:
-                for ch in self._get_children(node, restrict=restrict):
-                    yield (i, cast(Node, ch))
-
-            inodes = chain(*(getter(i, n) for i, n in enumerate(self.nodes)))
+            # Not for a type with a metaclass, which may decide for each node.
+            skip_text = (
+                type(forcetype) is type
+                and issubclass(forcetype, Node)
+                and not issubclass(Text, forcetype)
+            )
+            for i, node in enumerate(list(self.nodes)):
+                if skip_text and type(node) is Text:
+                    continue
+                for child in self._get_children(
+                    node, restrict=restrict, skip_text=skip_text
+                ):
+                    if (forcetype is None or isinstance(child, forcetype)) and match(
+                        cast(N, child)
+                    ):
+                        yield (i, cast(N, child))
         else:
-            inodes = enumerate(list(self.nodes))
-        for i, node in inodes:
-            if (forcetype is None or isinstance(node, forcetype)) and match(
-                cast(N, node)
-            ):
-                yield (i, cast(N, node))
+            for i, node in enumerate(list(self.nodes)):
+                if (forcetype is None or isinstance(node, forcetype)) and match(
+                    cast(N, node)
+                ):
+                    yield (i, cast(N, node))
 
     def _is_child_wikicode(self, obj: Wikicode, recursive: bool = True) -> bool:
         """Return whether the given :class:`.Wikicode` is a descendant."""
@@ -378,7 +420,7 @@ class Wikicode(StringMixIn):
         strict = isinstance(obj, Node)
         equivalent = (lambda o, n: o is n) if strict else (lambda o, n: o == n)
         for i, node in enumerate(self.nodes):
-            if recursive:
+            if recursive and type(node) is not Text:
                 for child in self._get_children(node):
                     if equivalent(obj, child):
                         return i
@@ -620,6 +662,12 @@ class Wikicode(StringMixIn):
             >>> code = mwparserfromhell.parse("{{foo}}<b>{{foo|{{bar}}}}</b>")
             >>> code.filter_templates(code.RECURSE_OTHERS)
             ["{{foo}}", "{{foo|{{bar}}}}"]
+
+        In a loop over this, you may remove or replace the current node, or change
+        the nodes next to it. What you add there is not visited, but what you
+        remove there still is. What you add inside of the current node is visited,
+        and so are its children if you remove it, unless *recursive* is ``False``,
+        or ``RECURSE_OTHERS`` for a type of node.
 
         *matches* can be used to further restrict the nodes, either as a
         function (taking a single :class:`.Node` and returning a boolean) or a
