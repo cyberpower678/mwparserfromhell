@@ -524,6 +524,18 @@ def test_remove():
     _test_search(meth, expected)
 
 
+def test_replace_several_nodes():
+    """a string that goes over several nodes should only be found where they are"""
+    # The end of a list followed by its start is not a match
+    code = parse("[[z]] [[b]][[z]] [[b]]")
+    code.replace("[[b]][[z]]", "x")
+    assert "[[z]] x [[b]]" == str(code)
+    # The first value is like the last node, but has no others before it
+    code = parse("{{t|[[b]]|see [[a]] and [[b]]}}")
+    code.replace("see [[a]] and [[b]]", "x")
+    assert "{{t|[[b]]|x}}" == str(code)
+
+
 def test_matches():
     """test Wikicode.matches()"""
     code1 = parse("Cleanup")
