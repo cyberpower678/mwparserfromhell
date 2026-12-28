@@ -44,6 +44,7 @@ Tokenizer_push(Tokenizer *self, uint64_t context)
         free(top);
         return -1;
     }
+    top->open_braces = 0;
     top->ident.head = self->head;
     top->ident.context = context;
     top->next = self->topstack;

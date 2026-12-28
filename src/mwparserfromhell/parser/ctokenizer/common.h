@@ -94,6 +94,8 @@ struct Stack {
     PyObject *stack;
     uint64_t context;
     Textbuffer *textbuffer;
+    Py_ssize_t open_braces; /* how many "{{" in this parameter are text, and not closed
+                               yet by a "}}", before which it cannot end */
     StackIdent ident;
     struct Stack *next;
 };

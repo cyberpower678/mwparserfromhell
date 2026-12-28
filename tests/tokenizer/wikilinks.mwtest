@@ -201,6 +201,48 @@ output: [Text(text="[[foobar\n]]")]
 
 ---
 
+name:   invalid_title_in_param
+label:  an invalid link in a parameter keeps its pipe
+input:  "{{a|[[b<c|d]] e|f}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[b<c|d]] e"), TemplateParamSeparator(), Text(text="f"), TemplateClose()]
+
+---
+
+name:   invalid_title_in_param_name
+label:  an invalid link with an equals sign in the name of a parameter
+input:  "{{a|[[b\nc=d]]=e|f}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[b\nc=d]]"), TemplateParamEquals(), Text(text="e"), TemplateParamSeparator(), Text(text="f"), TemplateClose()]
+
+---
+
+name:   invalid_title_nested
+label:  valid and invalid links in an invalid one
+input:  "{{a|[[<b [[c|d]] [[<e|f]] g|h]]|i}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[<b "), WikilinkOpen(), Text(text="c"), WikilinkSeparator(), Text(text="d"), WikilinkClose(), Text(text=" [[<e|f]] g|h]]"), TemplateParamSeparator(), Text(text="i"), TemplateClose()]
+
+---
+
+name:   invalid_title_with_templates
+label:  templates in an invalid link, one of them invalid and with the end of a link in it
+input:  "{{a|[[<b {{c|d}} {{<e]]|f}} g|h]]|i}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[<b "), TemplateOpen(), Text(text="c"), TemplateParamSeparator(), Text(text="d"), TemplateClose(), Text(text=" {{<e]]|f}} g|h]]"), TemplateParamSeparator(), Text(text="i"), TemplateClose()]
+
+---
+
+name:   invalid_title_like_heading
+label:  a line in an invalid link that has equals signs before and after the end of the template
+input:  "{{a|b=[[c\n== d }} ==\n"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b"), TemplateParamEquals(), Text(text="[[c\n== d "), TemplateClose(), Text(text=" ==\n")]
+
+---
+
+name:   invalid_title_and_italics
+label:  an invalid link in italics, which hide the end of the template only the first time it is read
+input:  "{{a|{{b|[[<''}}'''"
+output: [Text(text="{{a|"), TemplateOpen(), Text(text="b"), TemplateParamSeparator(), Text(text="[[<''"), TemplateClose(), Text(text="'''")]
+
+---
+
 name:   incomplete_open_only
 label:  incomplete wikilinks: just an open
 input:  "[["

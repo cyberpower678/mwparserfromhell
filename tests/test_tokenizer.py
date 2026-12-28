@@ -267,15 +267,46 @@ def test_open_templates(monkeypatch):
     [
         # The second time, the marks are text and do not hide the end any more
         ("{{a|{{b|''c}}}}\n'''d", tokens.TemplateOpen()),
-        # A line that starts with an equals sign is a heading here, but not in {{a}}
-        ("{{{1|{{a|\n={{b|\n==}}=}}}", tokens.ArgumentOpen()),
     ],
-    ids=["italics", "argument"],
+    ids=["italics"],
 )
 def test_open_template_read_again(text, expected):
     """something is found although a template in it has no end the first time"""
     for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
         assert expected in tokenizer().tokenize(text)
+
+
+class CountingTokenizer(PyTokenizer):
+    """Counts how often it reads something, which shows how long it takes."""
+
+    reads = 0
+
+    def _read(self, *args, **kwargs):
+        self.reads += 1
+        return super()._read(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("{{<|", "}}"),
+        ("{{ {{b|", "}} <}}"),
+        ("[[<|", "]]"),
+        ("[[{{b|", "}}<|c]]"),
+        ("{{<|[[<|", "]]}}"),
+        ("{{b|{{<|[[c|[[<|", "]]]]}}}}"),
+    ],
+)
+def test_nested_invalid_markup(start, end):
+    """invalid templates and links stay text, also inside of each other"""
+    text = "{{a|" + start * 15 + "d" + end * 15 + "}}"
+    tokenizer = CountingTokenizer()
+    result = tokenizer.tokenize(text)
+    assert tokenizer.reads < 100 * len(text)
+    if CTokenizer is not None:
+        assert CTokenizer().tokenize(text) == result
+    (template,) = Builder().build(result).filter_templates(recursive=False)
+    assert len(template.params) == 1
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")

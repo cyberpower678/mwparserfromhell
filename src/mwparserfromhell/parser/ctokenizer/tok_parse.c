@@ -287,6 +287,31 @@ Tokenizer_fail_braces(Tokenizer *self)
 }
 
 /*
+    Handle braces that are not the start of a template or an argument. In a parameter,
+    they still belong together with the "}}" that follow, and in italics and bold too,
+    because these can be in one.
+*/
+static int
+Tokenizer_handle_no_template(Tokenizer *self, Py_ssize_t braces)
+{
+    Stack *stack;
+
+    if (Tokenizer_emit_braces_then_stack(self, braces)) {
+        return -1;
+    }
+    stack = self->topstack;
+    if (stack->context & (AGG_PARAMETER | LC_STYLE)) {
+        if (stack->context & LC_EXT_LINK_URI) {
+            // A free link ends before their "}}", so they are open in what it is in
+            stack = stack->next;
+        }
+        stack->context &= ~LC_FAIL_ON_LBRACE;
+        stack->open_braces += braces / 2;
+    }
+    return 0;
+}
+
+/*
     Parse a template or argument at the head of the wikicode string.
 */
 static int
@@ -315,7 +340,7 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
             if (Tokenizer_fail_braces(self)) {
                 return -1;
             }
-            return Tokenizer_emit_braces_then_stack(self, braces);
+            return Tokenizer_handle_no_template(self, braces);
         }
         size = PyList_GET_SIZE(self->topstack->stack);
         used = Tokenizer_parse_inner_braces(self, braces, has_content);
@@ -324,7 +349,7 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
         }
         if (BAD_ROUTE) {
             RESET_ROUTE();
-            return Tokenizer_emit_braces_then_stack(self, braces);
+            return Tokenizer_handle_no_template(self, braces);
         }
         braces -= used;
         if (braces) {
@@ -356,6 +381,9 @@ Tokenizer_handle_template_param(Tokenizer *self)
 {
     PyObject *stack;
 
+    if (self->topstack->open_braces || self->topstack->context & LC_WIKILINK) {
+        return Tokenizer_emit_char(self, '|');
+    }
     if (self->topstack->context & LC_TEMPLATE_NAME) {
         if (!(self->topstack->context & (LC_HAS_TEXT | LC_HAS_TEMPLATE))) {
             Tokenizer_fail_route(self);
@@ -395,6 +423,9 @@ Tokenizer_handle_template_param_value(Tokenizer *self)
 {
     PyObject *stack;
 
+    if (self->topstack->open_braces) {
+        return Tokenizer_emit_char(self, '=');
+    }
     stack = Tokenizer_pop(self);
     if (!stack) {
         return -1;
@@ -467,6 +498,72 @@ Tokenizer_handle_argument_end(Tokenizer *self)
 }
 
 /*
+    If the last token of a list is text, take it off the list and set text to a new
+    reference to what it says. Otherwise, set text to NULL.
+*/
+static int
+take_last_text(PyObject *tokens, PyObject **text)
+{
+    Py_ssize_t last = PyList_GET_SIZE(tokens) - 1;
+    int is_text =
+        last < 0 ? 0 : PyObject_IsInstance(PyList_GET_ITEM(tokens, last), Text);
+
+    *text = NULL;
+    if (is_text <= 0) {
+        return is_text;
+    }
+    *text = PyObject_GetAttrString(PyList_GET_ITEM(tokens, last), "text");
+    return *text ? PyList_SetSlice(tokens, last, last + 1, NULL) : -1;
+}
+
+/*
+    Handle the "[[" before the head, which does not start a wikilink. If this is in a
+    parameter and a "]]" for it follows there, the title is invalid. These two belong
+    together, so nothing between them can end the parameter.
+*/
+static int
+Tokenizer_handle_no_wikilink(Tokenizer *self)
+{
+    Py_ssize_t reset = self->head, i;
+    PyObject *content = NULL, *text;
+    int failed;
+
+    if (self->topstack->context & AGG_PARAMETER) {
+        // No other route is in a link and in a parameter at the same time
+        content = Tokenizer_parse(self, LC_WIKILINK_TEXT | LC_TEMPLATE_PARAM_VALUE, 1);
+        if (BAD_ROUTE) {
+            if (!(self->global & GL_SECOND_PASS) &&
+                (self->head >= self->text.length ||
+                 (self->topstack->context & LC_WIKILINK &&
+                  !self->topstack->open_braces))) {
+                // What it is in has no end either
+                return Tokenizer_fail_parameter(self);
+            }
+            RESET_ROUTE();
+        } else if (!content) {
+            return -1;
+        }
+    }
+    if (Tokenizer_emit_text(self, "[[")) {
+        Py_XDECREF(content);
+        return -1;
+    }
+    if (!content) {
+        self->head = reset - 1;
+        return 0;
+    }
+    // The last text must become one token with the text that follows
+    failed = take_last_text(content, &text) ||
+             (PyList_GET_SIZE(content) > 0 && Tokenizer_emit_all(self, content));
+    Py_DECREF(content);
+    for (i = 0; !failed && text && i < PyUnicode_GET_LENGTH(text); i++) {
+        failed = Tokenizer_emit_char(self, PyUnicode_READ_CHAR(text, i));
+    }
+    Py_XDECREF(text);
+    return failed ? -1 : Tokenizer_emit_text(self, "]]");
+}
+
+/*
     Parse an internal wikilink at the head of the wikicode string.
 */
 static int
@@ -488,11 +585,8 @@ Tokenizer_parse_wikilink(Tokenizer *self)
             self, LC_WIKILINK_TITLE | (self->topstack->context & LC_TAG_ATTR), 1);
         if (BAD_ROUTE) {
             RESET_ROUTE();
-            self->head = reset;
-            if (Tokenizer_emit_text(self, "[[")) {
-                return -1;
-            }
-            return 0;
+            self->head = reset + 1;
+            return Tokenizer_handle_no_wikilink(self);
         }
         if (!wikilink) {
             return -1;
@@ -3325,7 +3419,17 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             } else if (Tokenizer_handle_template_param_value(self)) {
                 return NULL;
             }
+        } else if (this == next && next == '}' && self->topstack->open_braces) {
+            if (Tokenizer_emit_text(self, "}}")) {
+                return NULL;
+            }
+            self->head++;
+            self->topstack->context &= ~LC_FAIL_ON_RBRACE;
+            self->topstack->open_braces--;
         } else if (this == next && next == '}' && this_context & LC_TEMPLATE) {
+            if (this_context & LC_WIKILINK) {
+                return Tokenizer_fail_route(self);
+            }
             return Tokenizer_handle_template_end(self);
         } else if (this == '|' && this_context & LC_ARGUMENT_NAME) {
             if (Tokenizer_handle_argument_separator(self)) {
@@ -3354,7 +3458,8 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             if (Tokenizer_handle_wikilink_separator(self)) {
                 return NULL;
             }
-        } else if (this == next && next == ']' && this_context & LC_WIKILINK) {
+        } else if (this == next && next == ']' && this_context & LC_WIKILINK &&
+                   !self->topstack->open_braces) {
             return Tokenizer_handle_wikilink_end(self);
         } else if (this == '[') {
             if (Tokenizer_parse_external_link(self, 1)) {
