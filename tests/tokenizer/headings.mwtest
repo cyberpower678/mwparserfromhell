@@ -110,6 +110,13 @@ output: [HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), Text(text=" ")
 
 ---
 
+name:   incomplete_comment_after
+label:  a heading with an incomplete comment after it, which hides the rest of the page
+input:  "== Foobar == <!-- baz"
+output: [HeadingStart(level=2), Text(text=" Foobar "), HeadingEnd(), Text(text=" "), CommentStart(), Text(text=" baz"), CommentEnd(implicit=True)]
+
+---
+
 name:   markup_after
 label:  headings with something after them on the same line that may leave nothing visible
 input:  "== Foo == __NOTOC__\n== Bar == {{baz}}\n== Baz ==<!-- foo --></noinclude>\n== Foobar == <ref>foo</ref>"

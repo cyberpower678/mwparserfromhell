@@ -544,6 +544,13 @@ output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TemplateOpe
 
 ---
 
+name:   invalid_param_name_template_and_double_left_braces
+label:  invalid characters in template parameter name: double left braces next to a template
+input:  "{{foo|{{bar}}{{ba]z=buzz}}"
+output: [Text(text="{{foo|"), TemplateOpen(), Text(text="bar"), TemplateClose(), Text(text="{{ba]z=buzz}}")]
+
+---
+
 name:   invalid_param_name_double_left_braces
 label:  invalid characters in template parameter name: double left braces
 input:  "{{foo|bar{{in\nvalid=baz}}"
@@ -611,6 +618,13 @@ name:   invalid_name_with_link
 label:  an invalid template with a link in its name
 input:  "{{a|b{{c{{!}}[[d|e]]{{!}}f}}g|h}}"
 output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b{{c"), TemplateOpen(), Text(text="!"), TemplateClose(), WikilinkOpen(), Text(text="d"), WikilinkSeparator(), Text(text="e"), WikilinkClose(), TemplateOpen(), Text(text="!"), TemplateClose(), Text(text="f}}g"), TemplateParamSeparator(), Text(text="h"), TemplateClose()]
+
+---
+
+name:   invalid_name_in_function
+label:  an invalid template in the first argument of a parser function
+input:  "{{#if:{{<|a}}|b}}"
+output: [TemplateOpen(), Text(text="#if:{{<|a}}"), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
 
 ---
 

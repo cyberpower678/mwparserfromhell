@@ -229,6 +229,20 @@ output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[
 
 ---
 
+name:   invalid_title_no_end
+label:  an invalid link without an end does not keep anything
+input:  "{{a|[[b<c|d}} [[e]]"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[b<c"), TemplateParamSeparator(), Text(text="d"), TemplateClose(), Text(text=" "), WikilinkOpen(), Text(text="e"), WikilinkClose()]
+
+---
+
+name:   invalid_title_late_end
+label:  an invalid link that ends after the template does not keep anything
+input:  "{{a|[[b<c|d}} e]]"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[b<c"), TemplateParamSeparator(), Text(text="d"), TemplateClose(), Text(text=" e]]")]
+
+---
+
 name:   invalid_title_like_heading
 label:  a line in an invalid link that has equals signs before and after the end of the template
 input:  "{{a|b=[[c\n== d }} ==\n"

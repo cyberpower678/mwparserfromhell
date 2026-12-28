@@ -271,6 +271,21 @@ def test_add_keeps_given_link():
     assert "http://a.b/?c=d|e {{f|http://a.b/?c&#61;d&#124;e}}" == code
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{{a\n| b = '''c\n| d = e\n| f = '''g\n| h = i\n}}",
+        "{{a\n| b = c\n<noinclude>\n| d = e\n</noinclude>\n}}",
+        "{{a| b = <small>c|</small> }}",
+    ],
+)
+def test_add_own_value_with_pipes(text):
+    """test that a value keeps pipes in tags, as they belong to other parameters"""
+    node = parse(text).filter_templates()[0]
+    node.add("b", str(node.get("b").value))
+    assert text == node
+
+
 def test_add_keeps_class_of_link():
     """test that a link of an own class still writes its own text after the escapes"""
 

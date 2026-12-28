@@ -179,6 +179,15 @@ def test_find_emptied_node(name: str):
     assert "<b>x</b>" == str(code)
 
 
+def test_replace_in_section_that_lost_nodes():
+    """a section should still know its nodes after the page lost some"""
+    code = parse("a{{b}}c[[d]]")
+    section = code.get_sections()[0]
+    code.nodes.pop(-1)
+    section.replace("c", "x")
+    assert "a{{b}}x" == str(section) == str(code)
+
+
 def test_index():
     """test Wikicode.index()"""
     code = parse("Have a {{template}} and a [[page|link]]")

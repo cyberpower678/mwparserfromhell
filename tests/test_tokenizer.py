@@ -33,7 +33,14 @@ from dataclasses import dataclass
 
 import pytest
 
-from mwparserfromhell.definitions import PARSER_FUNCTIONS
+from mwparserfromhell.definitions import (
+    INVISIBLE_TAGS,
+    PARSER_BLACKLIST,
+    PARSER_FUNCTIONS,
+    SEPARATE_TAGS,
+    SINGLE,
+    URI_SCHEMES,
+)
 from mwparserfromhell.parser import contexts, tokens
 from mwparserfromhell.parser.builder import Builder
 from mwparserfromhell.parser.tokenizer import Tokenizer as PyTokenizer
@@ -239,6 +246,28 @@ def test_many_nested_braces_and_tags(tokenizer, start, end):
 
 
 @_both_tokenizers
+@pytest.mark.parametrize(
+    "start, repeated",
+    [
+        ("<nowiki>", "</a"),
+        ("", "<!--a"),
+        ("{{a|", "[[<]]"),
+    ],
+    ids=[
+        "ends without a right angle in a raw tag",
+        "comments without an end",
+        "links with an invalid title in a parameter",
+    ],
+)
+def test_time_is_proportional(tokenizer, start, repeated):
+    """Regression test: a text that is 16 times as long must take about 16 times as
+    long, and not 256 times.
+    """
+    short, long = (start + repeated * count for count in (50, 800))
+    assert _shortest_time(tokenizer, long) < 64 * _shortest_time(tokenizer, short)
+
+
+@_both_tokenizers
 def test_many_open_braces(monkeypatch, tokenizer):
     """braces that would be nested too deeply are not tried again and again"""
     count = 0
@@ -327,6 +356,29 @@ def test_c_tokenizer_uses_c():
     assert CTokenizer().USES_C is True
 
 
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_same_depth_with_invalid_link():
+    """a link that is text does not count for how deep something is nested"""
+    assert CTokenizer is not None
+    text = "<b>" * 95 + "{{a|<li>[[<]]</li>}}" + "</b>" * 95
+    assert CTokenizer().tokenize(text) == PyTokenizer().tokenize(text)
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_same_definitions():
+    """both tokenizers know the same tags and URI schemes"""
+    assert CTokenizer is not None
+    texts = []
+    # A name with a NUL is another one, even if one of its letters is not ASCII
+    others = ("b", "unknown", "br\0", "math\0", "ref\0", "lin\u212a\0")
+    for tag in (*PARSER_BLACKLIST, *INVISIBLE_TAGS, *SEPARATE_TAGS, *SINGLE, *others):
+        texts.append(f"<{tag}>''a''<{tag}>{{{{b}}}}</{tag}> </{tag}>")
+    for scheme in (*URI_SCHEMES, "unknown"):
+        texts.append(f"{scheme}:a {scheme}://b [{scheme}:c d] [{scheme}://e f]")
+    for text in texts:
+        assert PyTokenizer().tokenize(text) == CTokenizer().tokenize(text)
+
+
 @_both_tokenizers
 def test_many_tags_without_end(tokenizer):
     """any number of tags may have no end tag, but an end tag looks back only so far"""
@@ -388,6 +440,11 @@ def test_describe_context():
     assert "TEMPLATE_PARAM_KEY|HAS_TEXT" == ctx
 
 
+def _shortest_time(tokenizer, text):
+    """Return how long it takes to tokenize a text, the shortest of a few times."""
+    return min(timeit.repeat(lambda: tokenizer().tokenize(text), number=1))
+
+
 def test_list_item_in_reference():
     """a tag that needs no end tag does not hide the end of a template in a reference"""
     text = "<ref>''{{a|<li>b}}</ref>''"
@@ -443,19 +500,12 @@ def test_many_digits_in_entity():
         ]
 
 
-@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
-def test_many_zeros_in_entity():
-    """Regression test: an entity with ten times as many zeros must take the C tokenizer
-    about ten times as long, and not a hundred times.
-    """
-    assert CTokenizer is not None
-    tokenizer = CTokenizer()
-
-    def shortest_time(zeros):
-        text = "&#" + "0" * zeros + "65;"
-        return min(timeit.repeat(lambda: tokenizer.tokenize(text), number=1))
-
-    assert shortest_time(1_000_000) < 40 * shortest_time(100_000)
+@_both_tokenizers
+def test_many_zeros_in_entity(tokenizer):
+    """an entity with ten times as many zeros must take about ten times as long, and
+    not a hundred times"""
+    short, long = ("&#" + "0" * count + "65;" for count in (100_000, 1_000_000))
+    assert _shortest_time(tokenizer, long) < 40 * _shortest_time(tokenizer, short)
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")

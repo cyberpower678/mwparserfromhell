@@ -40,6 +40,13 @@ output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="
 
 ---
 
+name:   heading_and_tag_in_template
+label:  a tag after a heading in a template, where the equals signs would end a parameter's name without the heading
+input:  "{{foo|\n== Bar ==<ref>baz</ref>\n}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" Bar "), HeadingEnd(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="\n"), TemplateClose()]
+
+---
+
 name:   heading_and_text_in_incomplete_argument
 label:  text after a heading in an argument without an end, which is read again as a template
 input:  "{{{foo|\n== Bar == baz}}"
@@ -320,6 +327,13 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\
 
 ---
 
+name:   heading_at_end_of_ref
+label:  a heading right before the end of a reference
+input:  "<ref>\n== Foo ==</ref>"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\n"), HeadingStart(level=2), Text(text=" Foo "), HeadingEnd(), TagOpenClose(), Text(text="ref"), TagCloseClose()]
+
+---
+
 name:   tag_in_link_title
 label:  HTML tags are invalid in link titles, even when complete
 input:  "[[foo<i>bar</i>baz]]"
@@ -338,6 +352,20 @@ name:   parser_functions_in_other_markup
 label:  brackets in parser functions in a heading, a link, a tag, and a table
 input:  "== {{lc:[A]}} ==\n[[a|{{#if:[b]|c}}]]<ref>{{#if:[d]|e}}</ref>\n{|\n| {{#if:[f]|g}} || h\n|}"
 output: [HeadingStart(level=2), Text(text=" "), TemplateOpen(), Text(text="lc:[A]"), TemplateClose(), Text(text=" "), HeadingEnd(), Text(text="\n"), WikilinkOpen(), Text(text="a"), WikilinkSeparator(), TemplateOpen(), Text(text="#if:[b]"), TemplateParamSeparator(), Text(text="c"), TemplateClose(), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), TemplateOpen(), Text(text="#if:[d]"), TemplateParamSeparator(), Text(text="e"), TemplateClose(), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" "), TemplateOpen(), Text(text="#if:[f]"), TemplateParamSeparator(), Text(text="g"), TemplateClose(), Text(text=" "), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenOpen(wiki_markup="||"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" h\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
+name:   invalid_templates_in_other_markup
+label:  invalid templates in a table, italics, a tag, a link, and a heading in a template
+input:  "{{a|\n{|\n| {{<}} || {{<}}\n|}\n|''{{<|b}}''|<ref>{{<|c}}</ref>|[[d|{{<|e}}]]|\n== {{<|f}} ==\n|g}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="\n"), TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" {{<}} "), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenOpen(wiki_markup="||"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" {{<}}\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose(), Text(text="\n"), TemplateParamSeparator(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="{{<|b}}"), TagOpenClose(), Text(text="i"), TagCloseClose(), TemplateParamSeparator(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="{{<|c}}"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TemplateParamSeparator(), WikilinkOpen(), Text(text="d"), WikilinkSeparator(), Text(text="{{<|e}}"), WikilinkClose(), TemplateParamSeparator(), Text(text="\n"), HeadingStart(level=2), Text(text=" {{<|f}} "), HeadingEnd(), Text(text="\n"), TemplateParamSeparator(), Text(text="g"), TemplateClose()]
+
+---
+
+name:   italics_over_end_of_invalid_template
+label:  italics that go on after the end of braces that are no template, in a template
+input:  "{{a|{{b<c ''d}} e''}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="{{b<c ''d}} e''"), TemplateClose()]
 
 ---
 

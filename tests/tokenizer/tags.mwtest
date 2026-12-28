@@ -810,6 +810,13 @@ output: [Text(text="foo"), TagOpenOpen(), Text(text="br"), TagAttrStart(pad_firs
 
 ---
 
+name:   single_only_spaces_around_slash
+label:  a tag that can only be single; spaces on both sides of the slash
+input:  "foo<HR / >bar"
+output: [Text(text="foo"), TagOpenOpen(), Text(text="HR"), TagAttrStart(pad_first=" ", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar")]
+
+---
+
 name:   single_only_newline_after_slash
 label:  a tag that can only be single; a newline between the slash and the bracket
 input:  "foo<HR/ \n>bar"
@@ -821,6 +828,20 @@ name:   single_only_double_space_after_slash
 label:  a tag that can only be single; a slash at the beginning and one before a space at the end
 input:  "foo</br/ >bar"
 output: [Text(text="foo"), TagOpenOpen(invalid=True), Text(text="br"), TagAttrStart(pad_first="", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar")]
+
+---
+
+name:   single_only_no_end_after_slash
+label:  a tag that can only be single; text instead of the bracket after the slash
+input:  "foo<br/ bar{{baz}}<!--a-->"
+output: [Text(text="foo<br/ bar"), TemplateOpen(), Text(text="baz"), TemplateClose(), CommentStart(), Text(text="a"), CommentEnd()]
+
+---
+
+name:   single_space_after_slash
+label:  a tag that supports being single; a space between the slash and the bracket does not make it self-closing
+input:  "foo<li/ >bar</li>baz"
+output: [Text(text="foo"), TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first="", pad_before_eq=" ", pad_after_eq=""), Text(text="/"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="baz")]
 
 ---
 

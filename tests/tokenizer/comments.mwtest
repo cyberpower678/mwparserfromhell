@@ -61,10 +61,24 @@ output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), TagOpenOpen()
 
 ---
 
+name:   incomplete_inside_nowiki
+label:  something like a comment that doesn't close inside a tag that is not parsed
+input:  "<nowiki><!--</nowiki>[[a]]"
+output: [TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="<!--"), TagOpenClose(), Text(text="nowiki"), TagCloseClose(), WikilinkOpen(), Text(text="a"), WikilinkClose()]
+
+---
+
 name:   incomplete_inside_url
 label:  a comment that doesn't close inside an external link
 input:  "http://a.b/c<!--d e"
 output: [ExternalLinkOpen(brackets=False), Text(text="http://a.b/c"), CommentStart(), Text(text="d e"), CommentEnd(implicit=True), ExternalLinkClose()]
+
+---
+
+name:   complete_inside_ref_after_url
+label:  a comment directly between an external link and the end of a reference
+input:  "<ref>http://a.b/<!--c--></ref>"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), ExternalLinkOpen(brackets=False), Text(text="http://a.b/"), CommentStart(), Text(text="c"), CommentEnd(), ExternalLinkClose(), TagOpenClose(), Text(text="ref"), TagCloseClose()]
 
 ---
 
