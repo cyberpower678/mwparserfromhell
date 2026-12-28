@@ -29,6 +29,8 @@ from weakref import ref
 from .list_proxy import ListProxy
 from .utils import inheritdoc
 
+_get_item = list.__getitem__
+
 
 class SmartList(list):
     """Implements the ``list`` interface with special handling of sublists.
@@ -68,6 +70,9 @@ class SmartList(list):
         return (SmartList, (), None, iter(self))
 
     def __getitem__(self, key):
+        # A short way for the most common case: isinstance() and super() are slow.
+        if type(key) is int:
+            return _get_item(self, key)
         if not isinstance(key, slice):
             return super().__getitem__(key)
         start, stop, step = key.indices(len(self))
@@ -89,6 +94,8 @@ class SmartList(list):
     def __delitem__(self, key):
         size = len(self)
         super().__delitem__(key)
+        if not self._children:
+            return
         removed = range(size)[key]
         if isinstance(removed, int):
             removed = range(removed, removed + 1)
@@ -125,8 +132,8 @@ class SmartList(list):
         size = len(self)
         start, stop, step = key.indices(size)
         super().__setitem__(key, item)
-        if step != 1:  # Extended slices can't change the size of the list
-            return
+        if step != 1 or not self._children:
+            return  # Extended slices can't change the size of the list
         stop = max(start, stop)
         new_stop = start + len(item)
 
