@@ -24,6 +24,8 @@ Contains data about certain markup, like HTML tags and external links.
 When updating this file, please also update the the C tokenizer version:
 - mwparserfromhell/parser/ctokenizer/definitions.c
 - mwparserfromhell/parser/ctokenizer/definitions.h
+
+To see what is new in MediaWiki, run scripts/compare_definitions.py.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ __all__ = [
 ]
 
 URI_SCHEMES = {
-    # [wikimedia/mediawiki.git]/includes/DefaultSettings.php @ 5c660de5d0
+    # [wikimedia/mediawiki.git]/includes/MainConfigSchema.php @ a7916a7b1f
     "bitcoin": False,
     "ftp": True,
     "ftps": True,
@@ -52,6 +54,7 @@ URI_SCHEMES = {
     "ircs": True,
     "magnet": False,
     "mailto": False,
+    "matrix": False,
     "mms": True,
     "news": False,
     "nntp": True,
@@ -65,6 +68,7 @@ URI_SCHEMES = {
     "tel": False,
     "telnet": True,
     "urn": False,
+    "wikipedia": True,
     "worldwind": True,
     "xmpp": False,
 }

@@ -312,6 +312,20 @@ output: [Text(text="http:example@example.com")]
 
 ---
 
+name:   scheme_matrix
+label:  links with the scheme "matrix", which doesn't need slashes
+input:  "matrix:u/a Matrix://b [matrix:r/c d]"
+output: [ExternalLinkOpen(brackets=False), Text(text="matrix:u/a"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=False), Text(text="Matrix://b"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="matrix:r/c"), ExternalLinkSeparator(), Text(text="d"), ExternalLinkClose()]
+
+---
+
+name:   scheme_wikipedia
+label:  links with the scheme "wikipedia", which requires slashes
+input:  "wikipedia://a [wikipedia://b c] wikipedia:d [wikipedia:e f]"
+output: [ExternalLinkOpen(brackets=False), Text(text="wikipedia://a"), ExternalLinkClose(), Text(text=" "), ExternalLinkOpen(brackets=True), Text(text="wikipedia://b"), ExternalLinkSeparator(), Text(text="c"), ExternalLinkClose(), Text(text=" wikipedia:d [wikipedia:e f]")]
+
+---
+
 name:   no_scheme_but_slashes
 label:  no scheme in a free link, but slashes (protocol-relative free links are not supported)
 input:  "//example.com"
