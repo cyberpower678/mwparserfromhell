@@ -1158,10 +1158,8 @@ Tokenizer_really_parse_entity(Tokenizer *self)
             PyErr_NoMemory();
             return -1;
         }
-        for (i = 0; i < zeroes; i++) {
-            strcat(buffer, "0");
-        }
-        strcat(buffer, text);
+        memset(buffer, '0', zeroes);
+        strcpy(buffer + zeroes, text);
         free(text);
         text = buffer;
     }

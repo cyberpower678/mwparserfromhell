@@ -27,6 +27,7 @@ import sys
 import sysconfig
 import textwrap
 import threading
+import timeit
 from collections.abc import Generator
 from dataclasses import dataclass
 
@@ -220,6 +221,21 @@ def test_entity_does_not_corrupt_heap():
         "C tokenizer triggered allocator mismatch under PYTHONMALLOC=debug:\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_many_zeros_in_entity():
+    """Regression test: an entity with ten times as many zeros must take the C tokenizer
+    about ten times as long, and not a hundred times.
+    """
+    assert CTokenizer is not None
+    tokenizer = CTokenizer()
+
+    def shortest_time(zeros):
+        text = "&#" + "0" * zeros + "65;"
+        return min(timeit.repeat(lambda: tokenizer.tokenize(text), number=1))
+
+    assert shortest_time(1_000_000) < 40 * shortest_time(100_000)
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
