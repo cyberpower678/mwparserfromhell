@@ -353,8 +353,8 @@ class Tokenizer:
                 self._head += 1
 
         self._emit_all(self._pop())
-        if self._context & contexts.FAIL_NEXT:
-            self._context ^= contexts.FAIL_NEXT
+        # The braces were not text, which is what these are about
+        self._context &= ~(contexts.FAIL_NEXT | contexts.FAIL_ON_LBRACE)
 
     def _parse_inner_braces(self, braces, has_content):
         """Parse the innermost template or argument of several *braces* in a row.
