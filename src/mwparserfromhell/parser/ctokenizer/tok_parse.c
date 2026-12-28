@@ -120,6 +120,19 @@ strip_tag_name(PyObject *token, int take_attr)
 }
 
 /*
+    Fail the template or argument that the current parameter is in. Always return -1.
+*/
+static int
+Tokenizer_fail_parameter(Tokenizer *self)
+{
+    if (self->topstack->context & AGG_DOUBLE) {
+        Tokenizer_delete_top_of_stack(self);
+    }
+    Tokenizer_fail_route(self);
+    return -1;
+}
+
+/*
     Parse a template at the head of the wikicode string.
 */
 static int
@@ -135,6 +148,13 @@ Tokenizer_parse_template(Tokenizer *self, int has_content)
 
     template = Tokenizer_parse(self, context, 1);
     if (BAD_ROUTE) {
+        context = self->topstack->next->context;
+        if (self->head >= self->text.length && context & LC_TEMPLATE &&
+            !(context & LC_EXT_LINK_URI) && !(self->global & GL_SECOND_PASS)) {
+            // Without an end for a template in it, a template has no end either
+            Tokenizer_delete_top_of_stack(self);
+            return Tokenizer_fail_parameter(self);
+        }
         self->head = reset;
         return 0;
     }
@@ -2359,6 +2379,9 @@ Tokenizer_parse_italics(Tokenizer *self)
                 self->head = reset;
                 return Tokenizer_emit_text(self, "''");
             }
+            // If this is read again, the marks are text, and a "}}" between them can
+            // end a template
+            self->global |= GL_SECOND_PASS;
         } else {
             return Tokenizer_emit_text(self, "''");
         }

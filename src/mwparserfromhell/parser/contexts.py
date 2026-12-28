@@ -103,6 +103,7 @@ Local (stack-specific) contexts:
 Global contexts:
 
 * :const:`GL_HEADING`
+* :const:`GL_SECOND_PASS`
 
 Aggregate contexts:
 
@@ -202,6 +203,7 @@ HTML_ENTITY = 1 << 37
 # Global contexts:
 
 GL_HEADING = 1 << 0
+GL_SECOND_PASS = 1 << 1
 
 # Aggregate contexts:
 

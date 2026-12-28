@@ -244,6 +244,40 @@ def test_many_open_braces(monkeypatch, tokenizer):
     assert count < 1400 * 150
 
 
+def test_open_templates(monkeypatch):
+    """text is not read again for each template that has one without an end in it"""
+    count = 0
+
+    def init(self, **kwargs):
+        nonlocal count
+        count += 1
+        self.update(kwargs)
+
+    # Whatever is read again makes the same tokens again
+    monkeypatch.setattr(tokens.Token, "__init__", init)
+    text = "{{a|b=" * 100
+    for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
+        count = 0
+        assert tokenizer().tokenize(text) == [tokens.Text(text=text)]
+        assert count < 20 * 100
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # The second time, the marks are text and do not hide the end any more
+        ("{{a|{{b|''c}}}}\n'''d", tokens.TemplateOpen()),
+        # A line that starts with an equals sign is a heading here, but not in {{a}}
+        ("{{{1|{{a|\n={{b|\n==}}=}}}", tokens.ArgumentOpen()),
+    ],
+    ids=["italics", "argument"],
+)
+def test_open_template_read_again(text, expected):
+    """something is found although a template in it has no end the first time"""
+    for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
+        assert expected in tokenizer().tokenize(text)
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_c_tokenizer_uses_c():
     """make sure the C tokenizer identifies as using a C extension"""
