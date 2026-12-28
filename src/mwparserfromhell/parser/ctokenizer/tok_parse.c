@@ -3210,7 +3210,9 @@ Tokenizer_handle_table_cell(Tokenizer *self,
     if (cell_context & LC_TABLE_CELL_STYLE) {
         Py_DECREF(cell);
         self->head = reset;
-        if (Tokenizer_push(self, LC_TABLE_OPEN | LC_TABLE_CELL_OPEN | line_context)) {
+        cell_context = LC_TABLE_OPEN | LC_TABLE_CELL_OPEN | line_context;
+        if (Tokenizer_check_route(self, cell_context) < 0 ||
+            Tokenizer_push(self, cell_context)) {
             return -1;
         }
         padding = Tokenizer_handle_table_style(self, '|');
@@ -3225,8 +3227,7 @@ Tokenizer_handle_table_cell(Tokenizer *self,
         // Don't parse the style separator
         self->head++;
         style_nested = self->nested;
-        cell =
-            Tokenizer_parse(self, LC_TABLE_OPEN | LC_TABLE_CELL_OPEN | line_context, 1);
+        cell = Tokenizer_parse(self, cell_context, 1);
         if (!cell) {
             Py_DECREF(padding);
             Py_DECREF(style);

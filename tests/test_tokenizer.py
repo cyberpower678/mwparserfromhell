@@ -171,6 +171,15 @@ def test_many_heading_ends_do_not_crash():
     )
 
 
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_failed_table_cell():
+    """a table cell that failed at one depth should not be tried again at another one"""
+    assert CTokenizer is not None
+    for depth in range(50):
+        text = "{{a|" * depth + "\n{|\n{|\n|{{a|{{a|b='''}}'''}}}}|\n|}'''}}"
+        assert PyTokenizer().tokenize(text) == CTokenizer().tokenize(text)
+
+
 @pytest.mark.parametrize("test_case", _ALL_TESTS, ids=lambda test_case: test_case.name)
 def test_roundtrip(test_case: _TestCase):
     actual = str(Builder().build(test_case.output[:]))
