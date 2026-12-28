@@ -148,6 +148,9 @@ Calling ``str()`` on the title preserves its wikitext; ``strip_code()`` removes
 markup, and ``strip()`` removes surrounding whitespace. To get section content
 as well as headings, use ``get_sections()``.
 
+There are more examples in the documentation on ReadTheDocs_, such as for
+sections, links and tables.
+
 Limitations
 -----------
 
