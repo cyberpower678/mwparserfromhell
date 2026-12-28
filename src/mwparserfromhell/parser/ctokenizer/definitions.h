@@ -37,6 +37,7 @@ int is_end_tag(const TokenizerInput *, Py_ssize_t, int);
 int is_single(PyObject *);
 int is_single_only(PyObject *);
 int is_scheme(PyObject *, int);
+int is_parser_function(const char *, const char *);
 
 /* Macros */
 

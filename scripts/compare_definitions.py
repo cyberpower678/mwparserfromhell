@@ -27,7 +27,8 @@ of MediaWiki's source code, or takes them from the folder of a copy:
     python scripts/compare_definitions.py [../mediawiki]
 
 A name that is only here can be from an older MediaWiki, like "img". The lists of
-other tags are left out, because most of these come from extensions.
+other tags are left out, because most of these come from extensions. So is
+PARSER_FUNCTIONS, because MediaWiki does not say which functions take any text.
 """
 
 from __future__ import annotations

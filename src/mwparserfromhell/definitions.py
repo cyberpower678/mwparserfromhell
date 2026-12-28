@@ -33,6 +33,7 @@ from __future__ import annotations
 __all__ = [
     "get_html_tag",
     "is_parsable",
+    "is_parser_function",
     "is_scheme",
     "is_separate",
     "is_single",
@@ -122,6 +123,31 @@ MARKUP_TO_HTML = {
     ":": "dd",
 }
 
+PARSER_FUNCTIONS = [
+    # [wikimedia/mediawiki.git]/includes/parser/CoreParserFunctions.php
+    # The first argument of these can be any text. All others have a "#" in front, or
+    # their first argument is something like the name of a page.
+    "anchorencode",
+    "bidi",
+    "formatnum",
+    "gender",
+    "grammar",
+    "int",
+    "lc",
+    "lcfirst",
+    "padleft",
+    "padright",
+    "plural",
+    "uc",
+    "ucfirst",
+    "urlencode",
+    # Those below have to be in capitals:
+    "DEFAULTCATEGORYSORT",
+    "DEFAULTSORT",
+    "DEFAULTSORTKEY",
+    "DISPLAYTITLE",
+]
+
 
 def get_html_tag(markup: str) -> str:
     """Return the HTML tag associated with the given wiki-markup."""
@@ -162,3 +188,8 @@ def is_scheme(scheme: str, slashes: bool = True) -> bool:
     if slashes:
         return scheme in URI_SCHEMES
     return scheme in URI_SCHEMES and not URI_SCHEMES[scheme]
+
+
+def is_parser_function(name: str) -> bool:
+    """Return if *name* is a parser function whose first argument can be any text."""
+    return name in PARSER_FUNCTIONS or name.lower() in PARSER_FUNCTIONS

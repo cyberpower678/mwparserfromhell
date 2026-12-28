@@ -97,6 +97,28 @@ static const char *PARSER_BLACKLIST[] = {
     "timeline",
     NULL,
 };
+
+static const char *PARSER_FUNCTIONS[] = {
+    "anchorencode",
+    "bidi",
+    "formatnum",
+    "gender",
+    "grammar",
+    "int",
+    "lc",
+    "lcfirst",
+    "padleft",
+    "padright",
+    "plural",
+    "uc",
+    "ucfirst",
+    "urlencode",
+    "DEFAULTCATEGORYSORT",
+    "DEFAULTSORT",
+    "DEFAULTSORTKEY",
+    "DISPLAYTITLE",
+    NULL,
+};
 // clang-format on
 
 static const char *SEPARATE_TAGS[] = {"indicator", "poem", "ref", "references", NULL};
@@ -240,4 +262,21 @@ is_scheme(PyObject *scheme, int slashes)
     } else {
         return unicode_in_string_list(scheme, URI_SCHEMES_AUTHORITY_OPTIONAL);
     }
+}
+
+/*
+    Return whether a name, given as it is and in lowercase, is that of a parser function
+    whose first argument can be any text.
+*/
+int
+is_parser_function(const char *name, const char *lowered)
+{
+    const char **list = PARSER_FUNCTIONS;
+
+    for (; *list; list++) {
+        if (!strcmp(*list, name) || !strcmp(*list, lowered)) {
+            return 1;
+        }
+    }
+    return 0;
 }

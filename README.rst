@@ -207,6 +207,10 @@ Additionally, the parser lacks awareness of certain wiki-specific settings:
 * Localized namespace names aren't recognized, so file links (such as
   ``[[File:...]]``) are treated as regular wikilinks.
 
+* Localized names of parser functions are only recognized if they start with a
+  ``#``. Others, such as ``{{SORTIERUNG:...}}``, are treated as templates, so
+  their first argument cannot have characters like ``[`` or ``<``.
+
 * Anything that looks like an XML tag is treated as a tag, even if it is not a
   recognized tag name, since the list of valid tags depends on loaded MediaWiki
   extensions.

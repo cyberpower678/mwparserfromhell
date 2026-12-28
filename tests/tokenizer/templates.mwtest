@@ -642,6 +642,104 @@ output: [Text(text="{{foo>bar}}")]
 
 ---
 
+name:   function_link
+label:  a link with a pipe in the first argument of a parser function
+input:  "{{#if:[[a|b]]|c|d}}"
+output: [TemplateOpen(), Text(text="#if:"), WikilinkOpen(), Text(text="a"), WikilinkSeparator(), Text(text="b"), WikilinkClose(), TemplateParamSeparator(), Text(text="c"), TemplateParamSeparator(), Text(text="d"), TemplateClose()]
+
+---
+
+name:   function_brackets
+label:  brackets and a brace in the first argument of a parser function
+input:  "{{#if:[a]{|b}}"
+output: [TemplateOpen(), Text(text="#if:[a]{"), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   function_comparison
+label:  a comparison in the first argument of a parser function
+input:  "{{#ifexpr: 1 <= 2 | a | b}}"
+output: [TemplateOpen(), Text(text="#ifexpr: 1 <= 2 "), TemplateParamSeparator(), Text(text=" a "), TemplateParamSeparator(), Text(text=" b"), TemplateClose()]
+
+---
+
+name:   function_tag
+label:  tags in the first argument of a parser function
+input:  "{{#if:<b>a</b><nowiki>b|c</nowiki>|d}}"
+output: [TemplateOpen(), Text(text="#if:"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="a"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="b|c"), TagOpenClose(), Text(text="nowiki"), TagCloseClose(), TemplateParamSeparator(), Text(text="d"), TemplateClose()]
+
+---
+
+name:   function_newlines
+label:  line breaks in the first argument of a parser function
+input:  "{{#expr:\n1\n+ 2\n}}"
+output: [TemplateOpen(), Text(text="#expr:\n1\n+ 2\n"), TemplateClose()]
+
+---
+
+name:   function_address
+label:  a link without brackets in the first argument of a parser function
+input:  "{{urlencode:http://a.b/c}}"
+output: [TemplateOpen(), Text(text="urlencode:"), ExternalLinkOpen(brackets=False), Text(text="http://a.b/c"), ExternalLinkClose(), TemplateClose()]
+
+---
+
+name:   function_after_newline
+label:  the "#" of a parser function does not start a list
+input:  "{{\n#if:[a]|b}}"
+output: [TemplateOpen(), Text(text="\n#if:[a]"), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   function_without_hash
+label:  parser functions without a "#", some of which have to be in capitals
+input:  "{{lc:[A]}}{{LC:[A]}}{{DISPLAYTITLE:[A]}}{{displaytitle:[A]}}"
+output: [TemplateOpen(), Text(text="lc:[A]"), TemplateClose(), TemplateOpen(), Text(text="LC:[A]"), TemplateClose(), TemplateOpen(), Text(text="DISPLAYTITLE:[A]"), TemplateClose(), Text(text="{{displaytitle:[A]}}")]
+
+---
+
+name:   function_subst
+label:  a parser function after "safesubst:"
+input:  "{{safesubst: #if:[a]|b}}"
+output: [TemplateOpen(), Text(text="safesubst: #if:[a]"), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   function_subst_argument
+label:  a parser function after "safesubst:" in an argument
+input:  "{{{{{|safesubst:}}}#if:[a]|b}}"
+output: [TemplateOpen(), ArgumentOpen(), ArgumentSeparator(), Text(text="safesubst:"), ArgumentClose(), Text(text="#if:[a]"), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   function_in_param
+label:  a parser function with a comparison in the parameters of other templates
+input:  "{{a|b={{c|{{#ifexpr:{{d}}<2|e}}|f}}|g}}"
+output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b"), TemplateParamEquals(), TemplateOpen(), Text(text="c"), TemplateParamSeparator(), TemplateOpen(), Text(text="#ifexpr:"), TemplateOpen(), Text(text="d"), TemplateClose(), Text(text="<2"), TemplateParamSeparator(), Text(text="e"), TemplateClose(), TemplateParamSeparator(), Text(text="f"), TemplateClose(), TemplateParamSeparator(), Text(text="g"), TemplateClose()]
+
+---
+
+name:   function_no_end
+label:  a parser function, and one without an end
+input:  "{{#if:[a]|b}}{{#if:[[a|b]]|c"
+output: [TemplateOpen(), Text(text="#if:[a]"), TemplateParamSeparator(), Text(text="b"), TemplateClose(), Text(text="{{#if:"), WikilinkOpen(), Text(text="a"), WikilinkSeparator(), Text(text="b"), WikilinkClose(), Text(text="|c")]
+
+---
+
+name:   function_no_colon
+label:  the text ends in the name of a parser function
+input:  "{{#if"
+output: [Text(text="{{#if")]
+
+---
+
+name:   no_function
+label:  brackets in names that only look like that of a parser function, and in a real one
+input:  "{{subst:[a]}}{{a:[b]}}{{a:lc:[b]}}{{lc :[a]}}{{#if [a]}}{{lc:[a]}}"
+output: [Text(text="{{subst:[a]}}{{a:[b]}}{{a:lc:[b]}}{{lc :[a]}}{{#if [a]}}"), TemplateOpen(), Text(text="lc:[a]"), TemplateClose()]
+
+---
+
 name:   incomplete_stub
 label:  incomplete templates that should fail gracefully: just an opening
 input:  "{{"
