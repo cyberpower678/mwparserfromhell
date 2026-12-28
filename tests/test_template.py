@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import time
 from difflib import unified_diff
+from types import MappingProxyType
 
 import pytest
 
@@ -154,6 +155,21 @@ def test_params():
     node2 = Template(wraptext("foo"), plist)
     assert [] == node1.params
     assert plist is node2.params
+
+
+def test_params_from_mapping():
+    """test that a mapping of names to values can be used to create a Template"""
+    node1 = Template("foo", {"bar": "baz", "eggs": wrap([Template("spam")])})
+    assert "{{foo|bar=baz|eggs={{spam}}}}" == node1
+    assert "baz" == node1.get("bar").value
+    assert "{{spam}}" == node1.get("eggs").value.filter_templates()[0]
+    node2 = Template("foo ", params=MappingProxyType({1: "a=b", "c": "d|e", 2: None}))
+    assert "{{foo |a&#61;b|c=d&#124;e|}}" == node2
+    params = {}
+    node3 = Template("foo", params)
+    node3.add("bar", "baz")
+    assert "{{foo|bar=baz}}" == node3
+    assert {} == params
 
 
 def test_has():
