@@ -36,6 +36,13 @@ the source code only. This has several implications:
   A future version of mwparserfromhell may include multiple parsing modes to
   get around this restriction more sensibly.
 
+* Italics and bold end with the line, as in MediaWiki, unless there is a tag
+  like ``<small>`` in them that goes on after it. If ``''`` or ``'''`` has no
+  partner on its line, it is treated as plain text, while MediaWiki closes it
+  at the end of the line, or of the wikilink if it is in the text of one.
+  MediaWiki also has a rule for lines with an odd number of both, which
+  mwparserfromhell does not always follow.
+
 Additionally, the parser lacks awareness of certain wiki-specific settings:
 
 * `Word-ending links`_ are not supported, since the linktrail rules are

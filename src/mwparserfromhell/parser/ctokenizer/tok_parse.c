@@ -3186,7 +3186,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             }
         } else if (this == '=' && this_context & LC_HEADING) {
             return (PyObject *) Tokenizer_handle_heading_end(self);
-        } else if (this == '\n' && this_context & LC_HEADING) {
+        } else if (this == '\n' && this_context & (LC_HEADING | LC_STYLE)) {
             return Tokenizer_fail_route(self);
         } else if (this == '&') {
             if (Tokenizer_parse_entity(self)) {
