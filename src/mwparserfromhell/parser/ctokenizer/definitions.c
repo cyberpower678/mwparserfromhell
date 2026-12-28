@@ -170,7 +170,9 @@ unicode_in_string_list(PyObject *input, const char **list)
     }
 
     for (place = 1; *list; list++, place++) {
-        if (!strcmp(*list, string)) {
+        // If the name has a NUL, only the part before it is compared here
+        if (!strcmp(*list, string) &&
+            (Py_ssize_t) strlen(string) == PyBytes_GET_SIZE(temp)) {
             goto end;
         }
     }

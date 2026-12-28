@@ -58,6 +58,14 @@ is_marker(Py_UCS4 this)
 {
     int i;
 
+    // Out-of-range codepoints are tokenizer boundaries; NUL is input text.
+    if (this > 0x10FFFF) {
+        return 1;
+    }
+    if (this == '\0') {
+        return 0;
+    }
+
     for (i = 0; i < NUM_MARKERS; i++) {
         if (MARKERS[i] == this) {
             return 1;
@@ -741,7 +749,7 @@ Tokenizer_parse_bracketed_uri_scheme(Tokenizer *self)
         if (!buffer) {
             return -1;
         }
-        while ((this = Tokenizer_read(self, 0))) {
+        while ((this = Tokenizer_read(self, 0)), 1) {
             i = 0;
             while (1) {
                 if (!valid[i]) {
@@ -921,9 +929,10 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
     Py_UCS4 after = Tokenizer_read(self, 2);
     uint64_t ctx = self->topstack->context;
 
-    return (!this || this == '\n' || this == '[' || this == ']' || this == '<' ||
-            this == '>' || this == '"' || is_uri_space(this) ||
-            (this == '\'' && next == '\'') || (this == '|' && ctx & LC_TEMPLATE) ||
+    return (self->head >= self->text.length || this == '\n' || this == '[' ||
+            this == ']' || this == '<' || this == '>' || this == '"' ||
+            is_uri_space(this) || (this == '\'' && next == '\'') ||
+            (this == '|' && ctx & LC_TEMPLATE) ||
             (this == '=' && ctx & (LC_TEMPLATE_PARAM_KEY | LC_HEADING)) ||
             (this == '}' && next == '}' &&
              (ctx & LC_TEMPLATE || (after == '}' && ctx & LC_ARGUMENT) ||
@@ -1026,7 +1035,7 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
                 return NULL;
             }
         } else if (brackets) {
-            if (!this || this == '\n') {
+            if (self->head >= self->text.length || this == '\n') {
                 return Tokenizer_fail_route(self);
             }
             if (this == ']') {
@@ -1376,7 +1385,7 @@ Tokenizer_really_parse_entity(Tokenizer *self)
     }
     self->head++;
     this = Tokenizer_read(self, 0);
-    if (!this) {
+    if (self->head >= self->text.length) {
         Tokenizer_fail_route(self);
         return 0;
     }
@@ -1387,7 +1396,7 @@ Tokenizer_really_parse_entity(Tokenizer *self)
         }
         self->head++;
         this = Tokenizer_read(self, 0);
-        if (!this) {
+        if (self->head >= self->text.length) {
             Tokenizer_fail_route(self);
             return 0;
         }
@@ -1613,7 +1622,7 @@ Tokenizer_parse_comment(Tokenizer *self)
         this = Tokenizer_read(self, 0);
         closed = this == '-' && Tokenizer_read(self, 1) == this &&
                  Tokenizer_read(self, 2) == '>';
-        if (closed || !this) {
+        if (closed || self->head >= self->text.length) {
             if (Tokenizer_emit_first(self, CommentStart)) {
                 return -1;
             }
@@ -2025,7 +2034,7 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
     while (1) {
         this = Tokenizer_read(self, 0);
         next = Tokenizer_read(self, 1);
-        if (!this) {
+        if (self->head >= self->text.length) {
             return Tokenizer_fail_route(self);
         } else if (this == '<' && next == '/') {
             self->head += 2;
@@ -2358,7 +2367,7 @@ Tokenizer_really_parse_tag(Tokenizer *self, int *single)
         next = Tokenizer_read(self, 1);
         can_exit = (!(data->context & (TAG_QUOTED | TAG_NAME)) ||
                     data->context & TAG_NOTE_SPACE);
-        if (!this) {
+        if (self->head >= self->text.length) {
             if (self->topstack->context & LC_TAG_ATTR) {
                 if (data->context & TAG_QUOTED) {
                     // Unclosed attribute quote: reset, don't die
@@ -3085,7 +3094,7 @@ Tokenizer_handle_table_style(Tokenizer *self, Py_UCS4 end_token)
                 return NULL;
             }
             return padding;
-        } else if (!this || this == end_token) {
+        } else if (self->head >= self->text.length || this == end_token) {
             if (self->topstack->context & LC_TAG_ATTR) {
                 if (data->context & TAG_QUOTED) {
                     // Unclosed attribute quote: reset, don't die
@@ -3502,12 +3511,16 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
         this = Tokenizer_read(self, 0);
         this_context = self->topstack->context;
         if (this_context & AGG_UNSAFE) {
-            if (Tokenizer_verify_safe(self, this_context, this) < 0) {
+            Py_UCS4 data = self->head >= self->text.length ? '\0' : this;
+            if (Tokenizer_verify_safe(self, this_context, data) < 0) {
                 if (this_context & AGG_DOUBLE) {
                     Tokenizer_delete_top_of_stack(self);
                 }
                 return Tokenizer_fail_route(self);
             }
+        }
+        if (self->head >= self->text.length) {
+            return Tokenizer_handle_end(self, this_context);
         }
         if (!is_marker(this)) {
             if (Tokenizer_emit_char(self, this)) {
@@ -3515,9 +3528,6 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             }
             self->head++;
             continue;
-        }
-        if (!this) {
-            return Tokenizer_handle_end(self, this_context);
         }
         if (PyErr_CheckSignals()) {
             return NULL;
@@ -3537,7 +3547,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                 return NULL;
             }
         } else if (this == '=' && this_context & LC_TEMPLATE_PARAM_KEY) {
-            if (!(self->global & GL_HEADING) && (!last || last == '\n') &&
+            if (!(self->global & GL_HEADING) && (self->head == 0 || last == '\n') &&
                 next == '=') {
                 if (Tokenizer_parse_heading(self)) {
                     return NULL;
@@ -3625,7 +3635,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             } else if (Tokenizer_emit_char(self, this)) {
                 return NULL;
             }
-        } else if (this == '<' && next == '/' && Tokenizer_read(self, 2)) {
+        } else if (this == '<' && next == '/' && self->head + 2 < self->text.length) {
             closed = Tokenizer_close_single_tag(self);
             if (closed < 0) {
                 return NULL;
