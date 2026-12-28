@@ -104,6 +104,23 @@ class Template(Node):
         write("}}")
 
     @staticmethod
+    def _clean_name(name: Any) -> str:
+        """Return the *name* of a parameter as MediaWiki reads it.
+
+        This is without any comments in it and without whitespace around it.
+        """
+        name = str(name)
+        start = name.find("<!--")
+        if start < 0:
+            return name.strip()
+        parts, end = [], 0
+        while start >= 0 and (stop := name.find("-->", start + 4)) >= 0:
+            parts.append(name[end:start])
+            end = stop + 3
+            start = name.find("<!--", end)
+        return ("".join(parts) + name[end:]).strip()
+
+    @staticmethod
     def _surface_escape(code: Wikicode, char: str) -> None:
         """Return *code* with *char* escaped as an HTML entity.
 
@@ -355,7 +372,8 @@ class Template(Node):
         if self.params[i].showkey:
             following = self.params[i + 1 :]
             better_matches = [
-                after.name.strip() == name and not after.showkey for after in following
+                self._clean_name(after.name) == name and not after.showkey
+                for after in following
             ]
             return any(better_matches)
         return False
@@ -381,10 +399,11 @@ class Template(Node):
         contains a parameter with the name *name*, if the parameter's value
         is empty. Note that a template may have multiple parameters with the
         same name, but only the last one is read by the MediaWiki parser.
+        Comments in a name are ignored, as by MediaWiki.
         """
-        name = str(name).strip()
+        name = self._clean_name(name)
         for param in self.params:
-            if param.name.strip() == name:
+            if self._clean_name(param.name) == name:
                 if ignore_empty and not param.value.strip():
                     continue
                 return True
@@ -409,9 +428,9 @@ class Template(Node):
         we'll return the last match, since the last parameter is the only one
         read by the MediaWiki parser.
         """
-        name = str(name).strip()
+        name = self._clean_name(name)
         for param in reversed(self.params):
-            if param.name.strip() == name:
+            if self._clean_name(param.name) == name:
                 return param
         if default is _UNSET:
             raise ValueError(name)
@@ -569,12 +588,12 @@ class Template(Node):
             self._remove_exact(param, keep_field)
             return
 
-        name = str(param).strip()
+        name = self._clean_name(param)
         removed = False
         to_remove = []
 
         for i, par in enumerate(self.params):
-            if par.name.strip() == name:
+            if self._clean_name(par.name) == name:
                 if keep_field:
                     if self._should_remove(i, name):
                         to_remove.append(i)
