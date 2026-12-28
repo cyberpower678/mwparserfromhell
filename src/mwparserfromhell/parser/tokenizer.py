@@ -149,10 +149,13 @@ class Tokenizer:
         """
         return self._stacks[-1][3]
 
-    def _push(self, context=0):
-        """Add a new token stack, context, and textbuffer to the list."""
+    def _push(self, context=0, check=True):
+        """Add a new token stack, context, and textbuffer to the list.
+
+        If *check* is ``True``, fail if this route is known to be bad.
+        """
         new_ident = (self._head, context)
-        if new_ident in self._bad_routes:
+        if check and new_ident in self._bad_routes:
             raise BadRoute(context)
 
         self._stacks.append([[], context, [], new_ident])
@@ -818,7 +821,9 @@ class Tokenizer:
                 self._fail_route()
             elif data.context & data.CX_ATTR_READY:
                 data.context = data.CX_ATTR_NAME
-                self._push(contexts.TAG_ATTR)
+                # A bad route with this context is a quote that is not closed,
+                # which does not matter for the start of an attribute
+                self._push(contexts.TAG_ATTR, check=False)
             elif data.context & data.CX_ATTR_NAME:
                 if chunk == "=":
                     data.context = data.CX_ATTR_VALUE | data.CX_NOTE_QUOTE
@@ -827,7 +832,7 @@ class Tokenizer:
                 if data.context & data.CX_NOTE_EQUALS:
                     self._push_tag_buffer(data)
                     data.context = data.CX_ATTR_NAME
-                    self._push(contexts.TAG_ATTR)
+                    self._push(contexts.TAG_ATTR, check=False)
             else:  # data.context & data.CX_ATTR_VALUE assured
                 escaped = self._read(-1) == "\\" and self._read(-2) != "\\"
                 if data.context & data.CX_NOTE_QUOTE:
