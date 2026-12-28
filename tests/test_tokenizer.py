@@ -258,6 +258,15 @@ def test_describe_context():
     assert "TEMPLATE_PARAM_KEY|HAS_TEXT" == ctx
 
 
+def test_list_item_in_reference():
+    """a tag that needs no end tag does not hide the end of a template in a reference"""
+    text = "<ref>''{{a|<li>b}}</ref>''"
+    for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
+        result = tokenizer().tokenize(text)
+        assert result[0] == tokens.TagOpenOpen()
+        assert tokens.TemplateOpen() in result
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_entity_does_not_corrupt_heap():
     """Regression test: the C tokenizer must not mix raw libc calloc with

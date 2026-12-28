@@ -99,6 +99,8 @@ static const char *PARSER_BLACKLIST[] = {
 };
 // clang-format on
 
+static const char *SEPARATE_TAGS[] = {"indicator", "poem", "ref", "references", NULL};
+
 static const char *SINGLE[] = {
     "br", "wbr", "hr", "meta", "link", "img", "li", "dt", "dd", "th", "td", "tr", NULL};
 
@@ -130,31 +132,31 @@ unicode_to_lcase_ascii(PyObject *input, const char **string)
 }
 
 /*
-    Return whether a PyUnicodeObject is in a list of lowercase ASCII strings,
-    or -1 with an exception set if that could not be determined. The functions
-    below do the same.
+    Return the place of a PyUnicodeObject in a list of lowercase ASCII strings, which is
+    1 for the first one, 0 if it is not in it, or -1 with an exception set if that could
+    not be determined. The functions below do the same.
 */
 static int
 unicode_in_string_list(PyObject *input, const char **list)
 {
     const char *string;
     PyObject *temp = unicode_to_lcase_ascii(input, &string);
-    int retval = 0;
+    int place;
 
     if (!temp) {
         return PyErr_Occurred() ? -1 : 0;
     }
 
-    while (*list) {
-        if (!strcmp(*(list++), string)) {
-            retval = 1;
+    for (place = 1; *list; list++, place++) {
+        if (!strcmp(*list, string)) {
             goto end;
         }
     }
+    place = 0;
 
 end:
     Py_DECREF(temp);
-    return retval;
+    return place;
 }
 
 /*
@@ -166,6 +168,47 @@ is_parsable(PyObject *tag)
     int blacklisted = unicode_in_string_list(tag, PARSER_BLACKLIST);
 
     return blacklisted < 0 ? -1 : !blacklisted;
+}
+
+/*
+    Return if the given tag's contents are a text of their own. They always end at the
+    first end tag, and nothing in them can go on after that.
+*/
+int
+is_separate(PyObject *tag)
+{
+    Py_BUILD_ASSERT(sizeof(SEPARATE_TAGS) / sizeof(SEPARATE_TAGS[0]) ==
+                    NUM_SEPARATE_TAGS + 1);
+    return unicode_in_string_list(tag, SEPARATE_TAGS);
+}
+
+/*
+    Return whether the end tag of such a tag is at a position in the whole text. This
+    takes what is_separate() returned.
+*/
+int
+is_end_tag(const TokenizerInput *text, Py_ssize_t index, int separate)
+{
+#define READ(index)                                                                    \
+    ((index) < length ? PyUnicode_READ(text->kind, text->data, index) : '\0')
+
+    Py_ssize_t length = PyUnicode_GET_LENGTH(text->object);
+    const char *name = SEPARATE_TAGS[separate - 1];
+
+    if (READ(index + 1) != '/') {
+        return 0;
+    }
+    for (index += 2; *name; index++, name++) {
+        if (READ(index) >= 128 || Py_TOLOWER(READ(index)) != *name) {
+            return 0;
+        }
+    }
+    while (Py_UNICODE_ISSPACE(READ(index))) {
+        index++;
+    }
+    return READ(index) == '>';
+
+#undef READ
 }
 
 /*

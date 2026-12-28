@@ -27,7 +27,9 @@ the source code only. This has several implications:
   be represented by an ordinary syntax tree. Instead, the parser will treat the
   first syntax construct as plain text. In this case, only the italic tag would
   be properly parsed. If ``''`` or ``'''`` crosses the end of a template or link,
-  as in ``{{echo|''Hello}}, world!''``, only the template or link is.
+  as in ``{{echo|''Hello}}, world!''``, only the template or link is. Tags like
+  ``<ref>`` are an exception too: they always end at the first ``</ref>``, because
+  MediaWiki cuts them out before anything else.
 
   **Workaround:** Since this commonly occurs with text formatting and text
   formatting is often not of interest to users, you may pass

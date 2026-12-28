@@ -168,6 +168,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->bad_routes = NULL;
     self->forgot_route = 0;
     RESET_ROUTE();
+    memset(self->end_tags, 0, sizeof(self->end_tags));
 
     tokens = Tokenizer_parse(self, context, 1);
 

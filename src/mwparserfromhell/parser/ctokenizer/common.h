@@ -65,6 +65,9 @@ SOFTWARE.
     } while (0)
 #define RESET_ROUTE() self->route_state = 0
 
+/* The number of tags that is_separate() knows */
+#define NUM_SEPARATE_TAGS 4
+
 /* Shared globals */
 
 extern char **entitydefs;
@@ -98,10 +101,16 @@ typedef struct Stack Stack;
 
 typedef struct {
     PyObject *object;  /* base PyUnicodeObject object */
-    Py_ssize_t length; /* length of object, in code points */
+    Py_ssize_t length; /* where the text ends, in code points; inside of a <ref>, this
+                          is before the end of object */
     int kind;          /* object's kind value */
     void *data;        /* object's raw unicode buffer */
 } TokenizerInput;
+
+typedef struct {
+    Py_ssize_t start; /* where the last search for an end tag like </ref> began */
+    Py_ssize_t end;   /* where the end tag is, or the length of the whole text */
+} EndTag;
 
 typedef struct avl_tree_node avl_tree;
 
@@ -132,4 +141,5 @@ typedef struct {
     int forgot_route;       /* whether there was no memory to add a route to them */
     int skip_style_tags;    /* temp fix for the sometimes broken tag parser */
     int busy;               /* whether a tokenize() call is in progress */
+    EndTag end_tags[NUM_SEPARATE_TAGS]; /* the last one found for each of these tags */
 } Tokenizer;
