@@ -175,6 +175,23 @@ the source code only. This has several implications:
   are considered part of the link. In reality, this would depend on the
   contents of the template.
 
+* MediaWiki first looks for comments, for templates with their parameters, and for
+  tags like ``<ref>``. Links, formatting, and all other tags come after that, when
+  the comments are gone. mwparserfromhell reads everything in one go. So a URL
+  with a comment inside of ``http://`` is not found, and ``{{foo|''a|b''}}`` has
+  one parameter here and two on the wiki.
+
+* A ``>`` between quotes does not end a tag. On the wiki, ``<ref name="a>b">``
+  ends after the ``a``.
+
+* Markup that is nested very deeply is treated as plain text, such as what is in a
+  hundred tags or in 33 to 50 templates, one inside of the other.
+
+* The contents of tags with a syntax of their own, like ``<gallery>``, are not
+  parsed, so links in them are not found. The contents of ``<includeonly>``,
+  ``<noinclude>``, and ``<onlyinclude>`` always are, although MediaWiki leaves out
+  some of them, depending on whether the page is shown or transcluded.
+
 * When different syntax elements cross over each other, as in
   ``<b>''Hello</b>, world!''``, the parser gets confused because this cannot
   be represented by an ordinary syntax tree. Instead, the parser will treat the

@@ -1104,6 +1104,9 @@ class Wikicode(StringMixIn):
         to two, for example). If *keep_template_params* is ``True``, then
         template parameters will be preserved in the output (normally, they are
         removed completely).
+
+        The result is plain text. HTML entities and ``<nowiki>`` can leave characters
+        like ``{`` and ``<`` in it, so escape it before you use it as wikicode or HTML.
         """
         stripped = self._strip_nodes(normalize, collapse, keep_template_params)
         if collapse:
