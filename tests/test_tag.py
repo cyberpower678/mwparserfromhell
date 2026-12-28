@@ -313,6 +313,89 @@ def test_wiki_style_separator():
     assert "|" == node2.wiki_style_separator
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("{|\n|a\n|}", '{|\n| class="b"|a\n|}'),
+        ("{|\n| a\n|}", '{|\n| class="b"| a\n|}'),
+        ("{|\n|\n|}", '{|\n| class="b"|\n|}'),
+        ("{|\n|c||a\n|}", '{|\n|c|| class="b"|a\n|}'),
+        ("{|\n!a\n|}", '{|\n! class="b"|a\n|}'),
+        ("{|\n!c!!a\n|}", '{|\n!c!! class="b"|a\n|}'),
+        ("{|\n!c||a\n|}", '{|\n!c|| class="b"|a\n|}'),
+        ("{|\n|c\n{|\n|a\n|}\n|}", '{|\n|c\n{|\n| class="b"|a\n|}\n|}'),
+        # There is a pipe already
+        ("{|\n|id=c|a\n|}", '{|\n|id=c class="b"|a\n|}'),
+        ("{|\n||a\n|}", '{|\n| class="b"|a\n|}'),
+        # Captions, and cells that only look like one
+        ("{|\n|+a\n|}", '{|\n|+ class="b"|a\n|}'),
+        ("{|\n|+ a\n|}", '{|\n|+ class="b"| a\n|}'),
+        ("{|\n|+ id=c | a\n|}", '{|\n|+ id=c class="b" | a\n|}'),
+        ("{|\n!+a\n|}", '{|\n! class="b"|+a\n|}'),
+        ("{|\n|c||+a\n|}", '{|\n|c|| class="b"|+a\n|}'),
+        # Tables and rows need no pipe
+        ("{|\n|}", '{| class="b"\n|}'),
+        ("{|\n|-\n|}", '{|\n|- class="b"\n|}'),
+    ],
+)
+def test_add_to_table(text, expected):
+    """test that the first attribute of a cell gets a pipe after it"""
+    code = parse(text)
+    tag = code.filter_tags()[-1]
+    tag.add("class", "b")
+    assert expected == code
+    assert str(tag) in expected
+    again = parse(expected).filter_tags()[-1]
+    assert "b" == again.get("class").value
+    assert tag.tag == again.tag
+    tag.remove("class")
+    assert text == code
+
+
+def test_add_to_cell_with_escaped_pipe():
+    """test that a cell gets no second pipe if it has an escaped one"""
+    code = parse("""{|
+!id=c{{!}}a
+| {{!}} b
+|{{c}}{{!}}
+|e<ref name="f{{!}}g" />
+|}""")
+    for cell in code.filter_tags(matches=lambda node: node.tag in ("td", "th")):
+        cell.add("id", "d")
+    expected = """{|
+! id="d" id=c{{!}}a
+| id="d" {{!}} b
+| id="d"|{{c}}{{!}}
+| id="d"|e<ref name="f{{!}}g" />
+|}"""
+    assert expected == code
+
+
+def test_add_to_empty_cell():
+    """test that the pipe in an empty cell does not touch the markup of the next one"""
+    code = parse("{|\n|||b||||d\n|}")
+    for cell in code.filter_tags(matches=lambda node: node.tag == "td"):
+        cell.add("id", "x")
+    assert '{|\n| id="x"| || id="x"|b|| id="x"| || id="x"|d\n|}' == code
+    cells = parse(str(code)).filter_tags(matches=lambda node: node.tag == "td")
+    assert ["", "b", "", "d"] == [cell.contents.strip() for cell in cells]
+    assert all(cell.get("id").value == "x" for cell in cells)
+
+
+def test_add_pipe_only_once():
+    """test that a cell gets no second pipe after its attributes"""
+    code = parse("{|\n|a\n|b\n|c\n|d\n|}")
+    cells = code.filter_tags(matches=lambda node: node.tag == "td")
+    cells[0].add("id", "x")
+    cells[0].wiki_style_separator = "|"
+    cells[1].attributes.append(Attribute(parse("id=y | "), pad_first=""))
+    cells[2].add("id", "z")
+    cells[2].contents = "|c\n"
+    cells[3].add("id", "0")
+    cells[3].contents = " | d\n"
+    assert '{|\n| id="x"|a\n|id=y | b\n| id="z"|c\n| id="0" | d\n|}' == code
+
+
 def test_closing_wiki_markup():
     """test getter/setter for closing_wiki_markup attribute"""
     node = Tag(wraptext("table"), wraptext("\n"))
