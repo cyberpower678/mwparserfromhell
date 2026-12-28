@@ -285,6 +285,16 @@ def test_add_keeps_class_of_link():
     assert f"{{{{a|{link1} (archived)|x={link2} (archived)}}}}" == node
 
 
+def test_add_showkey_before_hidden():
+    """test that the numbers after a parameter stay the same if its key is shown"""
+    node1 = parse("{{a|b|c|d=e|f}}").filter_templates()[0]
+    node1.add("2", "g", showkey=True)
+    assert "{{a|b|2=g|d=e|3=f}}" == node1
+    node2 = parse("{{a||b|c|d}}").filter_templates()[0]
+    node2.add("3", "e", showkey=True)
+    assert "{{a||b|3=e|4=d}}" == node2
+
+
 def test_add():
     """test Template.add()"""
     node1 = Template(wraptext("a"), [pgens("b", "c"), pgenh("1", "d")])
