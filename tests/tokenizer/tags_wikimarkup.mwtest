@@ -86,7 +86,7 @@ output: [Text(text="''foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator
 name:   italics_start_inside_end_outside
 label:  italics that start inside a link and end outside it
 input:  "[[foo|''bar]]baz''spam"
-output: [Text(text="[[foo|"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar]]baz"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="spam")]
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), Text(text="''bar"), WikilinkClose(), Text(text="baz''spam")]
 
 ---
 
@@ -128,7 +128,7 @@ output: [Text(text="'''foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparato
 name:   bold_start_inside_end_outside
 label:  bold that start inside a link and end outside it
 input:  "[[foo|'''bar]]baz'''spam"
-output: [Text(text="[[foo|"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar]]baz"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="spam")]
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), Text(text="'''bar"), WikilinkClose(), Text(text="baz'''spam")]
 
 ---
 

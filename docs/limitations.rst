@@ -23,10 +23,11 @@ the source code only. This has several implications:
   contents of the template.
 
 * When different syntax elements cross over each other, as in
-  ``{{echo|''Hello}}, world!''``, the parser gets confused because this cannot
+  ``<b>''Hello</b>, world!''``, the parser gets confused because this cannot
   be represented by an ordinary syntax tree. Instead, the parser will treat the
   first syntax construct as plain text. In this case, only the italic tag would
-  be properly parsed.
+  be properly parsed. If ``''`` or ``'''`` crosses the end of a template or link,
+  as in ``{{echo|''Hello}}, world!''``, only the template or link is.
 
   **Workaround:** Since this commonly occurs with text formatting and text
   formatting is often not of interest to users, you may pass

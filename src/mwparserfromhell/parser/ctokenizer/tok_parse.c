@@ -46,6 +46,7 @@ static int Tokenizer_parse_entity(Tokenizer *);
 static int Tokenizer_parse_comment(Tokenizer *);
 static int Tokenizer_handle_dl_term(Tokenizer *);
 static int Tokenizer_parse_tag(Tokenizer *);
+static int Tokenizer_is_end_around_style(Tokenizer *);
 
 /*
     Determine whether the given code point is a marker.
@@ -766,7 +767,8 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
             (this == '\'' && next == '\'') || (this == '|' && ctx & LC_TEMPLATE) ||
             (this == '=' && ctx & (LC_TEMPLATE_PARAM_KEY | LC_HEADING)) ||
             (this == '}' && next == '}' &&
-             (ctx & LC_TEMPLATE || (after == '}' && ctx & LC_ARGUMENT))));
+             (ctx & LC_TEMPLATE || (after == '}' && ctx & LC_ARGUMENT) ||
+              (ctx & LC_STYLE && Tokenizer_is_end_around_style(self)))));
 }
 
 /*
@@ -2322,6 +2324,28 @@ Tokenizer_parse_italics_and_bold(Tokenizer *self)
 }
 
 /*
+    Return whether what the current italics or bold are in ends at the head.
+*/
+static int
+Tokenizer_is_end_around_style(Tokenizer *self)
+{
+    Py_UCS4 this = Tokenizer_read(self, 0);
+    Stack *stack = self->topstack;
+
+    if (this != Tokenizer_read(self, 1) || (this != '}' && this != ']')) {
+        return 0;
+    }
+    while (stack->context & LC_STYLE && stack->next) {
+        stack = stack->next;
+    }
+    if (this == ']') {
+        return (stack->context & LC_WIKILINK) != 0;
+    }
+    return stack->context & LC_TEMPLATE ||
+           (stack->context & LC_ARGUMENT && Tokenizer_read(self, 2) == '}');
+}
+
+/*
     Parse wiki-style formatting (''/''' for italics/bold).
 */
 static PyObject *
@@ -3187,6 +3211,8 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
         } else if (this == '=' && this_context & LC_HEADING) {
             return (PyObject *) Tokenizer_handle_heading_end(self);
         } else if (this == '\n' && this_context & (LC_HEADING | LC_STYLE)) {
+            return Tokenizer_fail_route(self);
+        } else if (this_context & LC_STYLE && Tokenizer_is_end_around_style(self)) {
             return Tokenizer_fail_route(self);
         } else if (this == '&') {
             if (Tokenizer_parse_entity(self)) {
