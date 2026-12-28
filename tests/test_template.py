@@ -469,6 +469,53 @@ def test_value_with_many_spaces():
     assert time.process_time() - begin < 5  # Less than 0.001 without the regex
 
 
+def test_add_own_value():
+    """test that a value is not lost if it is given to its own parameter again"""
+    node = parse("{{a|date=2 May 2012|b= c |d}}").filter_templates()[0]
+    value = node.get("date").value
+    value.replace("2012", "2013")
+    node.add("date", value)
+    node.add("b", node.get("b").value, preserve_spacing=False)
+    node.add("1", node.get("1").value)
+    assert "{{a|date=2 May 2013|b= c |d}}" == node
+
+
+def test_add_value_of_other_param():
+    """test that two parameters with the same value can be changed one by one"""
+    node = parse("{{a|b|c}}").filter_templates()[0]
+    node.add("2", node.get("1").value)
+    assert "{{a|b|b}}" == node
+    node.add("1", "d")
+    assert "{{a|d|b}}" == node
+
+
+def test_add_moved_value():
+    """test that a value can be given to another parameter and removed from its own"""
+    node = parse("{{a|b|c}}").filter_templates()[0]
+    node.add("3", node.get("1").value)
+    node.remove("1", keep_field=True)
+    assert "{{a||c|b}}" == node
+
+
+def test_add_swapped_values():
+    """test that two parameters can get the value of each other"""
+    node = parse("{{a|b=c|d=e}}").filter_templates()[0]
+    value1, value2 = node.get("b").value, node.get("d").value
+    node.add("b", value2)
+    node.add("d", value1)
+    assert "{{a|b=e|d=c}}" == node
+
+
+def test_remove_keeps_value_object():
+    """test that an emptied value is still the one in the template"""
+    node = parse("{{a|b|c=d}}").filter_templates()[0]
+    for name in ("1", "c"):
+        value = node.get(name).value
+        node.remove(name, keep_field=True)
+        value.append("e")
+    assert "{{a|e|c=e}}" == node
+
+
 def test_update():
     """test template.update()"""
     node1 = Template(wraptext("a"))

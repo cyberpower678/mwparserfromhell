@@ -491,6 +491,10 @@ class Template(Node):
         self._surface_escape(value, "|")
 
         if self.has(name):
+            for param in self.params:
+                if self._clean_name(param.name) == self._clean_name(name):
+                    # The old value stays as it is, because it can be used elsewhere too
+                    param.value = [param.value]
             self.remove(name, keep_field=True)
             existing = self.get(name)
             if showkey is not None:
