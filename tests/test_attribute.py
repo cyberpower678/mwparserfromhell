@@ -93,6 +93,15 @@ def test_value_with_quotes():
     assert ' id=b"c' == node
 
 
+@pytest.mark.parametrize("value", ["O''Neil b", "''a b", "''a b''"])
+def test_value_with_ticks(value):
+    """ticks should be text, so the value needs quotes because of its space"""
+    node = Attribute("id", "a", None)
+    node.value = value
+    assert f' id="{value}"' == node
+    assert_wikicode_equal(wraptext(value), node.value)
+
+
 def test_quotes():
     """test getter/setter for the quotes attribute"""
     node1 = Attribute(wraptext("id"), wraptext("foo"), None)

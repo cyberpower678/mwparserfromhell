@@ -21,6 +21,7 @@ SOFTWARE.
 */
 
 #include "tokenizer.h"
+#include "styles.h"
 #include "tok_parse.h"
 #include "tok_support.h"
 #include "tokens.h"
@@ -105,7 +106,7 @@ Tokenizer_init(Tokenizer *self, PyObject *args, PyObject *kwds)
     init_tokenizer_text(&self->text);
     self->topstack = NULL;
     self->head = self->global = self->depth = self->nested = 0;
-    self->route_context = self->route_state = 0;
+    self->route_state = 0;
     self->bad_routes = NULL;
     self->forgot_route = 0;
     self->skip_style_tags = 0;
@@ -166,6 +167,7 @@ tokenize_input(Tokenizer *self, PyObject *args)
     self->head = self->global = self->depth = 0;
     self->comment_end = -1;
     self->skip_style_tags = skip_style_tags;
+    self->has_marks = 0;
     self->bad_routes = NULL;
     self->forgot_route = 0;
     RESET_ROUTE();
@@ -196,6 +198,10 @@ tokenize_input(Tokenizer *self, PyObject *args)
         } else {
             PyErr_SetString(ParserError, "C tokenizer exited unexpectedly");
         }
+        return NULL;
+    }
+    if (self->has_marks && read_styles(tokens)) {
+        Py_DECREF(tokens);
         return NULL;
     }
     return tokens;
@@ -282,7 +288,7 @@ load_tokens(void)
     }
     load_tokens_from_module(tokens);
     Py_DECREF(tokens);
-    return 0;
+    return PyErr_Occurred() ? -1 : 0;
 }
 
 static int

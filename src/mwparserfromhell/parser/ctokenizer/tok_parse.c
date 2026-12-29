@@ -23,6 +23,7 @@ SOFTWARE.
 #include "tok_parse.h"
 #include "contexts.h"
 #include "definitions.h"
+#include "styles.h"
 #include "tag_data.h"
 #include "tok_support.h"
 #include "tokens.h"
@@ -48,7 +49,6 @@ static int Tokenizer_parse_comment(Tokenizer *);
 static int Tokenizer_handle_dl_term(Tokenizer *);
 static int Tokenizer_close_single_tag(Tokenizer *);
 static int Tokenizer_parse_tag(Tokenizer *);
-static int Tokenizer_is_end_around_style(Tokenizer *);
 
 /*
     Determine whether the given code point is a marker.
@@ -227,7 +227,7 @@ Tokenizer_parse_template(Tokenizer *self, int has_content)
     if (BAD_ROUTE) {
         context = self->topstack->next->context;
         if (self->head >= self->text.length && context & LC_TEMPLATE &&
-            !(context & LC_EXT_LINK_URI) && !(self->global & GL_SECOND_PASS)) {
+            !(context & LC_EXT_LINK_URI)) {
             // Without an end for a template in it, a template has no end either
             Tokenizer_delete_top_of_stack(self);
             return Tokenizer_fail_parameter(self);
@@ -339,8 +339,7 @@ Tokenizer_fail_braces(Tokenizer *self)
 
 /*
     Handle braces that are not the start of a template or an argument. In a parameter,
-    they still belong together with the "}}" that follow, and in italics and bold too,
-    because these can be in one.
+    they still belong together with the "}}" that follow.
 */
 static int
 Tokenizer_handle_no_template(Tokenizer *self, Py_ssize_t braces)
@@ -351,7 +350,7 @@ Tokenizer_handle_no_template(Tokenizer *self, Py_ssize_t braces)
         return -1;
     }
     stack = self->topstack;
-    if (stack->context & (AGG_PARAMETER | LC_STYLE)) {
+    if (stack->context & AGG_PARAMETER) {
         if (stack->context & LC_EXT_LINK_URI) {
             // A free link ends before their "}}", so they are open in what it is in
             stack = stack->next;
@@ -585,10 +584,9 @@ Tokenizer_handle_no_wikilink(Tokenizer *self)
         // No other route is in a link and in a parameter at the same time
         content = Tokenizer_parse(self, LC_WIKILINK_TEXT | LC_TEMPLATE_PARAM_VALUE, 1);
         if (BAD_ROUTE) {
-            if (!(self->global & GL_SECOND_PASS) &&
-                (self->head >= self->text.length ||
-                 (self->topstack->context & LC_WIKILINK &&
-                  !self->topstack->open_braces))) {
+            if (self->head >= self->text.length ||
+                (self->topstack->context & LC_WIKILINK &&
+                 !self->topstack->open_braces)) {
                 // What it is in has no end either
                 return Tokenizer_fail_parameter(self);
             }
@@ -832,7 +830,7 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
         do {
             if (!valid[j]) {
                 Textbuffer_dealloc(scheme_buffer);
-                FAIL_ROUTE(0);
+                FAIL_ROUTE();
                 return 0;
             }
         } while (ch != (Py_UCS4) valid[j++]);
@@ -857,7 +855,7 @@ Tokenizer_parse_free_uri_scheme(Tokenizer *self)
     }
     if (!known) {
         Textbuffer_dealloc(scheme_buffer);
-        FAIL_ROUTE(0);
+        FAIL_ROUTE();
         return 0;
     }
     if (optional) {
@@ -935,8 +933,7 @@ Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
             (this == '|' && ctx & LC_TEMPLATE) ||
             (this == '=' && ctx & (LC_TEMPLATE_PARAM_KEY | LC_HEADING)) ||
             (this == '}' && next == '}' &&
-             (ctx & LC_TEMPLATE || (after == '}' && ctx & LC_ARGUMENT) ||
-              (ctx & LC_STYLE && Tokenizer_is_end_around_style(self)))));
+             (ctx & LC_TEMPLATE || (after == '}' && ctx & LC_ARGUMENT))));
 }
 
 /*
@@ -1310,7 +1307,7 @@ Tokenizer_handle_heading_end(Tokenizer *self)
     if (check) {
         after = (HeadingData *) Tokenizer_parse(self, self->topstack->context, 1);
     } else {
-        FAIL_ROUTE(self->topstack->context);
+        FAIL_ROUTE();
     }
     if (BAD_ROUTE) {
         RESET_ROUTE();
@@ -2477,7 +2474,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
                 return -1;
             }
             if (!single_only) {
-                FAIL_ROUTE(0);
+                FAIL_ROUTE();
             }
             break;
         }
@@ -2544,299 +2541,52 @@ Tokenizer_parse_tag(Tokenizer *self)
 }
 
 /*
-    Write the body of a tag and the tokens that should surround it.
+    Write ticks whose meaning depends on the rest of the line, or a colon if the count
+    is 1.
 */
 static int
-Tokenizer_emit_style_tag(Tokenizer *self,
-                         const char *tag,
-                         const char *ticks,
-                         PyObject *body)
+Tokenizer_emit_mark(Tokenizer *self, Py_ssize_t count)
 {
-    PyObject *markup, *kwargs;
+    const Stack *stack = self->topstack;
+    PyObject *mark;
+    int is_whole, failed;
 
-    markup = PyUnicode_FromString(ticks);
-    if (!markup) {
-        return -1;
-    }
-    kwargs = PyDict_New();
-    if (!kwargs) {
-        Py_DECREF(markup);
-        return -1;
-    }
-    PyDict_SetItemString(kwargs, "wiki_markup", markup);
-    Py_DECREF(markup);
-    if (Tokenizer_emit_kwargs(self, TagOpenOpen, kwargs)) {
-        return -1;
-    }
-    if (Tokenizer_emit_text(self, tag)) {
-        return -1;
-    }
-    if (Tokenizer_emit(self, TagCloseOpen)) {
-        return -1;
-    }
-    if (Tokenizer_emit_all(self, body)) {
-        return -1;
-    }
-    Py_DECREF(body);
-    if (Tokenizer_emit(self, TagOpenClose)) {
-        return -1;
-    }
-    if (Tokenizer_emit_text(self, tag)) {
-        return -1;
-    }
-    if (Tokenizer_emit(self, TagCloseClose)) {
-        return -1;
-    }
-    return 0;
-}
-
-/*
-    Parse wiki-style italics.
-*/
-static int
-Tokenizer_parse_italics(Tokenizer *self)
-{
-    Py_ssize_t reset = self->head;
-    uint64_t context;
-    PyObject *stack;
-
-    stack = Tokenizer_parse(self, LC_STYLE_ITALICS, 1);
-    if (BAD_ROUTE) {
-        RESET_ROUTE();
-        self->head = reset;
-        if (BAD_ROUTE_CONTEXT & LC_STYLE_PASS_AGAIN) {
-            context = LC_STYLE_ITALICS | LC_STYLE_SECOND_PASS;
-            stack = Tokenizer_parse(self, context, 1);
-            if (BAD_ROUTE) {
-                RESET_ROUTE();
-                self->head = reset;
-                return Tokenizer_emit_text(self, "''");
-            }
-            // If this is read again, the marks are text, and a "}}" between them can
-            // end a template
-            self->global |= GL_SECOND_PASS;
-        } else {
-            return Tokenizer_emit_text(self, "''");
-        }
-    }
-    if (!stack) {
-        return -1;
-    }
-    return Tokenizer_emit_style_tag(self, "i", "''", stack);
-}
-
-/*
-    Parse wiki-style bold.
-*/
-static int
-Tokenizer_parse_bold(Tokenizer *self)
-{
-    Py_ssize_t reset = self->head;
-    PyObject *stack;
-
-    stack = Tokenizer_parse(self, LC_STYLE_BOLD, 1);
-    if (BAD_ROUTE) {
-        RESET_ROUTE();
-        self->head = reset;
-        if (self->topstack->context & LC_STYLE_SECOND_PASS) {
-            return Tokenizer_emit_char(self, '\'') ? -1 : 1;
-        }
-        if (self->topstack->context & LC_STYLE_ITALICS) {
-            self->topstack->context |= LC_STYLE_PASS_AGAIN;
-            return Tokenizer_emit_text(self, "'''");
-        }
-        if (Tokenizer_emit_char(self, '\'')) {
-            return -1;
-        }
-        return Tokenizer_parse_italics(self);
-    }
-    if (!stack) {
-        return -1;
-    }
-    return Tokenizer_emit_style_tag(self, "b", "'''", stack);
-}
-
-/*
-    Parse wiki-style italics and bold together (i.e., five ticks).
-*/
-static int
-Tokenizer_parse_italics_and_bold(Tokenizer *self)
-{
-    Py_ssize_t reset = self->head;
-    PyObject *stack, *stack2;
-    int nested;
-
-    stack = Tokenizer_parse(self, LC_STYLE_BOLD, 1);
-    if (BAD_ROUTE) {
-        RESET_ROUTE();
-        self->head = reset;
-        stack = Tokenizer_parse(self, LC_STYLE_ITALICS, 1);
-        if (BAD_ROUTE) {
-            RESET_ROUTE();
-            self->head = reset;
-            return Tokenizer_emit_text(self, "'''''");
-        }
-        if (!stack) {
-            return -1;
-        }
-        reset = self->head;
-        nested = self->nested;
-        stack2 = Tokenizer_parse(self, LC_STYLE_BOLD, 1);
-        if (BAD_ROUTE) {
-            RESET_ROUTE();
-            self->head = reset;
-            self->nested = nested;
-            if (Tokenizer_emit_text(self, "'''")) {
-                return -1;
-            }
-            return Tokenizer_emit_style_tag(self, "i", "''", stack);
-        }
-        if (!stack2) {
-            return -1;
-        }
-        self->nested = Py_MAX(self->nested, nested); // Both go into one stack
-        if (Tokenizer_push(self, 0)) {
-            return -1;
-        }
-        if (Tokenizer_emit_style_tag(self, "i", "''", stack)) {
-            return -1;
-        }
-        if (Tokenizer_emit_all(self, stack2)) {
-            return -1;
-        }
-        Py_DECREF(stack2);
-        stack2 = Tokenizer_pop(self);
-        if (!stack2) {
-            return -1;
-        }
-        return Tokenizer_emit_style_tag(self, "b", "'''", stack2);
-    }
-    if (!stack) {
-        return -1;
-    }
-    reset = self->head;
-    nested = self->nested;
-    stack2 = Tokenizer_parse(self, LC_STYLE_ITALICS, 1);
-    if (BAD_ROUTE) {
-        RESET_ROUTE();
-        self->head = reset;
-        self->nested = nested;
-        if (Tokenizer_emit_text(self, "''")) {
-            return -1;
-        }
-        return Tokenizer_emit_style_tag(self, "b", "'''", stack);
-    }
-    if (!stack2) {
-        return -1;
-    }
-    self->nested = Py_MAX(self->nested, nested); // Both go into one stack
-    if (Tokenizer_push(self, 0)) {
-        return -1;
-    }
-    if (Tokenizer_emit_style_tag(self, "b", "'''", stack)) {
-        return -1;
-    }
-    if (Tokenizer_emit_all(self, stack2)) {
-        return -1;
-    }
-    Py_DECREF(stack2);
-    stack2 = Tokenizer_pop(self);
-    if (!stack2) {
-        return -1;
-    }
-    return Tokenizer_emit_style_tag(self, "i", "''", stack2);
-}
-
-/*
-    Return whether what the current italics or bold are in ends at the head.
-*/
-static int
-Tokenizer_is_end_around_style(Tokenizer *self)
-{
-    Py_UCS4 this = Tokenizer_read(self, 0);
-    Stack *stack = self->topstack;
-
-    if (this != Tokenizer_read(self, 1) || (this != '}' && this != ']')) {
-        return 0;
-    }
-    while (stack->context & LC_STYLE && stack->next) {
+    // What is in a tag or external link is on the same line as what is around it
+    while (stack && stack->context & (LC_TAG_BODY | LC_EXT_LINK_TITLE)) {
         stack = stack->next;
     }
-    if (this == ']') {
-        return (stack->context & LC_WIKILINK) != 0;
+    // With both, it is a "[[" in a parameter that starts no link
+    is_whole =
+        stack && stack->context & LC_WIKILINK_TEXT && !(stack->context & AGG_PARAMETER);
+    if (Tokenizer_push_textbuffer(self)) {
+        return -1;
     }
-    return stack->context & LC_TEMPLATE ||
-           (stack->context & LC_ARGUMENT && Tokenizer_read(self, 2) == '}');
+    mark = create_mark(count, is_whole);
+    if (!mark) {
+        return -1;
+    }
+    failed = PyList_Append(self->topstack->stack, mark);
+    Py_DECREF(mark);
+    self->has_marks = 1;
+    return failed;
 }
 
 /*
-    Parse wiki-style formatting (''/''' for italics/bold).
+    Handle two or more ticks, which can be italics or bold.
 */
-static PyObject *
-Tokenizer_parse_style(Tokenizer *self)
+static int
+Tokenizer_handle_ticks(Tokenizer *self)
 {
-    uint64_t context = self->topstack->context, ticks = 2, i;
+    Py_ssize_t count = 2;
 
-    self->head += 2;
-    while (Tokenizer_read(self, 0) == '\'') {
-        self->head++;
-        ticks++;
+    while (Tokenizer_read(self, count) == '\'') {
+        count++;
     }
-    if (ticks > 5) {
-        for (i = 0; i < ticks - 5; i++) {
-            if (Tokenizer_emit_char(self, '\'')) {
-                return NULL;
-            }
-        }
-        ticks = 5;
-    } else if (ticks == 4) {
-        if (Tokenizer_emit_char(self, '\'')) {
-            return NULL;
-        }
-        ticks = 3;
+    if (Tokenizer_emit_mark(self, count)) {
+        return -1;
     }
-    if ((context & LC_STYLE_ITALICS && (ticks == 2 || ticks == 5)) ||
-        (context & LC_STYLE_BOLD && (ticks == 3 || ticks == 5))) {
-        if (ticks == 5) {
-            self->head -= context & LC_STYLE_ITALICS ? 3 : 2;
-        }
-        return Tokenizer_pop(self);
-    }
-    if (!Tokenizer_CAN_RECURSE(self)) {
-        if (ticks == 3) {
-            if (context & LC_STYLE_SECOND_PASS) {
-                if (Tokenizer_emit_char(self, '\'')) {
-                    return NULL;
-                }
-                return Tokenizer_pop(self);
-            }
-            if (context & LC_STYLE_ITALICS) {
-                self->topstack->context |= LC_STYLE_PASS_AGAIN;
-            }
-        }
-        for (i = 0; i < ticks; i++) {
-            if (Tokenizer_emit_char(self, '\'')) {
-                return NULL;
-            }
-        }
-    } else if (ticks == 2) {
-        if (Tokenizer_parse_italics(self)) {
-            return NULL;
-        }
-    } else if (ticks == 3) {
-        switch (Tokenizer_parse_bold(self)) {
-        case 1:
-            return Tokenizer_pop(self);
-        case -1:
-            return NULL;
-        }
-    } else {
-        if (Tokenizer_parse_italics_and_bold(self)) {
-            return NULL;
-        }
-    }
-    self->head--;
-    return Py_None;
+    self->head += count - 1;
+    return 0;
 }
 
 /*
@@ -2951,14 +2701,15 @@ Tokenizer_handle_dl_term(Tokenizer *self)
 {
     SingleTag *tag = self->topstack->single_tag;
 
-    if (Tokenizer_read(self, 0) == ':' && tag && tag->size > self->topstack->term) {
-        // A tag began after the ";" and has no end yet
-        return Tokenizer_emit_char(self, ':');
+    if (Tokenizer_read(self, 0) == ':') {
+        if (tag && tag->size > self->topstack->term) {
+            // A tag began after the ";" and has no end yet
+            return Tokenizer_emit_char(self, ':');
+        }
+        // It does not end the term if it is in italics or bold
+        return Tokenizer_emit_mark(self, 1);
     }
     self->topstack->context ^= LC_DLTERM;
-    if (Tokenizer_read(self, 0) == ':') {
-        return Tokenizer_handle_list_marker(self);
-    }
     return Tokenizer_emit_char(self, '\n');
 }
 
@@ -3504,7 +3255,6 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
 {
     uint64_t this_context;
     Py_UCS4 this, next, next_next, last;
-    PyObject *temp;
     int closed;
 
     if (push) {
@@ -3626,9 +3376,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             }
         } else if (this == '=' && this_context & LC_HEADING) {
             return (PyObject *) Tokenizer_handle_heading_end(self);
-        } else if (this == '\n' && this_context & (LC_HEADING | LC_STYLE)) {
-            return Tokenizer_fail_route(self);
-        } else if (this_context & LC_STYLE && Tokenizer_is_end_around_style(self)) {
+        } else if (this == '\n' && this_context & LC_HEADING) {
             return Tokenizer_fail_route(self);
         } else if (this == '&') {
             if (Tokenizer_parse_entity(self)) {
@@ -3664,10 +3412,10 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             }
         } else if (this == '>' && this_context & LC_TAG_CLOSE) {
             return Tokenizer_handle_tag_close_close(self);
-        } else if (this == next && next == '\'' && !self->skip_style_tags) {
-            temp = Tokenizer_parse_style(self);
-            if (temp != Py_None) {
-                return temp;
+        } else if (this == next && next == '\'' && !self->skip_style_tags &&
+                   !(this_context & AGG_NO_STYLES) && Tokenizer_CAN_RECURSE(self)) {
+            if (Tokenizer_handle_ticks(self)) {
+                return NULL;
             }
         } else if ((this == '#' || this == '*' || this == ';' || this == ':') &&
                    Tokenizer_is_line_start(self)) {

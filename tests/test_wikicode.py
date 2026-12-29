@@ -545,6 +545,28 @@ def test_replace_several_nodes():
     assert "{{t|[[b]]|x}}" == str(code)
 
 
+@pytest.mark.parametrize(
+    "text, ticks, expected",
+    [
+        ("a''\n''b'' {{c|''d''}}", "''", "ax\nxbx {{c|xdx}}"),
+        ("a'''\n'''b''' ''c''", "'''", "ax\nxbx ''c''"),
+        ("''a\n''a'' b", "''a", "x\nx'' b"),
+        ("''\n''b''\n", "''\n", "x''bx"),
+    ],
+)
+def test_replace_ticks(text, ticks, expected):
+    """ticks should be found everywhere, also if they are a tag of their own once"""
+    code = parse(text)
+    code.replace(ticks, "x")
+    assert expected == code
+    code = parse(text)
+    code.remove(ticks)
+    assert expected.replace("x", "") == code
+    code = parse(text)
+    with pytest.raises(ValueError):
+        code.replace("''e", "x")
+
+
 def test_matches():
     """test Wikicode.matches()"""
     code1 = parse("Cleanup")

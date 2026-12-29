@@ -35,7 +35,7 @@ from ..definitions import (
     is_single,
     is_single_only,
 )
-from . import contexts, tokens
+from . import contexts, styles, tokens
 from .errors import ParserError
 
 __all__ = ["Tokenizer"]
@@ -44,9 +44,8 @@ __all__ = ["Tokenizer"]
 class BadRoute(Exception):
     """Raised internally when the current tokenization route is invalid."""
 
-    def __init__(self, context=0):
+    def __init__(self):
         super().__init__()
-        self.context = context
         self.at_end = False  # Whether the text ended before a template did
 
 
@@ -210,7 +209,7 @@ class Tokenizer:
         """
         new_ident = (self._head, context)
         if check and new_ident in self._bad_routes:
-            raise BadRoute(context)
+            raise BadRoute()
 
         stack = _TokenList()
         stack.nested = stack.deepest = 0
@@ -256,10 +255,9 @@ class Tokenizer:
         Discards the current stack/context/textbuffer and raises
         :exc:`.BadRoute`.
         """
-        context = self._context
         self._memoize_bad_route()
         self._pop()
-        raise BadRoute(context)
+        raise BadRoute()
 
     def _emit(self, token):
         """Write a token to the end of the current token stack."""
@@ -485,22 +483,16 @@ class Tokenizer:
     def _handle_no_template(self, braces, at_end):
         """Handle braces that are not the start of a template or an argument.
 
-        In a parameter, they still belong together with the ``}}`` that follow, and
-        in italics and bold too, because these can be in one.
+        In a parameter, they still belong together with the ``}}`` that follow.
         """
         around = self._stacks[-2][1]
-        if (
-            at_end
-            and around & contexts.TEMPLATE
-            and not around & contexts.EXT_LINK_URI
-            and not self._global & contexts.GL_SECOND_PASS
-        ):
+        if at_end and around & contexts.TEMPLATE and not around & contexts.EXT_LINK_URI:
             # Without an end for a template in it, a template has no end either:
             self._pop()
             self._head = self._end
             self._fail_parameter()
         self._emit_text_then_stack("{" * braces)
-        if around & (contexts.PARAMETER | contexts.STYLE):
+        if around & contexts.PARAMETER:
             # A free link ends before their "}}", so they are open in what it is in:
             stack = self._stacks[-2 if around & contexts.EXT_LINK_URI else -1]
             stack[1] &= ~contexts.FAIL_ON_LBRACE
@@ -604,9 +596,8 @@ class Tokenizer:
             try:
                 content = self._parse(context)
             except BadRoute:
-                if not self._global & contexts.GL_SECOND_PASS and (
-                    self._read() is END
-                    or (self._context & contexts.WIKILINK and not self._open_braces)
+                if self._read() is END or (
+                    self._context & contexts.WIKILINK and not self._open_braces
                 ):
                     # What it is in has no end either:
                     self._fail_parameter()
@@ -724,7 +715,6 @@ class Tokenizer:
             or (this == "=" and ctx & (contexts.TEMPLATE_PARAM_KEY | contexts.HEADING))
             or (this == nxt == "}" and ctx & contexts.TEMPLATE)
             or (this == nxt == after == "}" and ctx & contexts.ARGUMENT)
-            or (ctx & contexts.STYLE and self._is_end_around_style())
         )
 
     def _parse_ip_address(self):
@@ -928,7 +918,7 @@ class Tokenizer:
 
         try:  # Try to check for a heading closure after this one
             if not check:
-                raise BadRoute(self._context)
+                raise BadRoute()
             after, after_level = self._parse(self._context)
         except BadRoute:
             self._head = reset + best
@@ -1401,148 +1391,23 @@ class Tokenizer:
                 )
                 stack.nested = 0
 
-    def _emit_style_tag(self, tag, markup, body):
-        """Write the body of a tag and the tokens that should surround it."""
-        self._emit(tokens.TagOpenOpen(wiki_markup=markup))
-        self._emit_text(tag)
-        self._emit(tokens.TagCloseOpen())
-        self._emit_all(body)
-        self._emit(tokens.TagOpenClose())
-        self._emit_text(tag)
-        self._emit(tokens.TagCloseClose())
+    def _emit_mark(self, text):
+        """Write ticks or a colon whose meaning depends on the rest of the line."""
+        # What is in a tag or external link is on the same line as what is around it
+        inline = contexts.TAG_BODY | contexts.EXT_LINK_TITLE
+        outer = (stack[1] for stack in reversed(self._stacks) if not stack[1] & inline)
+        context = next(outer, 0)
+        # With both, it is a "[[" in a parameter that starts no link
+        is_whole = context & contexts.WIKILINK_TEXT and not context & contexts.PARAMETER
+        self._emit(styles.Mark(text=text, is_whole=bool(is_whole)))
 
-    def _parse_italics(self):
-        """Parse wiki-style italics."""
-        reset = self._head
-        try:
-            stack = self._parse(contexts.STYLE_ITALICS)
-        except BadRoute as route:
-            self._head = reset
-            if route.context & contexts.STYLE_PASS_AGAIN:
-                new_ctx = contexts.STYLE_ITALICS | contexts.STYLE_SECOND_PASS
-                try:
-                    stack = self._parse(new_ctx)
-                except BadRoute:
-                    self._head = reset
-                    self._emit_text("''")
-                    return
-                # If this is read again, the marks are text, and a "}}" between them can
-                # end a template:
-                self._global |= contexts.GL_SECOND_PASS
-            else:
-                self._emit_text("''")
-                return
-        self._emit_style_tag("i", "''", stack)
-
-    def _parse_bold(self):
-        """Parse wiki-style bold."""
-        reset = self._head
-        try:
-            stack = self._parse(contexts.STYLE_BOLD)
-        except BadRoute:
-            self._head = reset
-            if self._context & contexts.STYLE_SECOND_PASS:
-                self._emit_text("'")
-                return True
-            if self._context & contexts.STYLE_ITALICS:
-                self._context |= contexts.STYLE_PASS_AGAIN
-                self._emit_text("'''")
-            else:
-                self._emit_text("'")
-                self._parse_italics()
-        else:
-            self._emit_style_tag("b", "'''", stack)
-        return False
-
-    def _parse_italics_and_bold(self):
-        """Parse wiki-style italics and bold together (i.e., five ticks)."""
-        reset = self._head
-        try:
-            stack = self._parse(contexts.STYLE_BOLD)
-        except BadRoute:
-            self._head = reset
-            try:
-                stack = self._parse(contexts.STYLE_ITALICS)
-            except BadRoute:
-                self._head = reset
-                self._emit_text("'''''")
-            else:
-                reset = self._head
-                try:
-                    stack2 = self._parse(contexts.STYLE_BOLD)
-                except BadRoute:
-                    self._head = reset
-                    self._emit_text("'''")
-                    self._emit_style_tag("i", "''", stack)
-                else:
-                    self._push()
-                    self._emit_style_tag("i", "''", stack)
-                    self._emit_all(stack2)
-                    self._emit_style_tag("b", "'''", self._pop())
-        else:
-            reset = self._head
-            try:
-                stack2 = self._parse(contexts.STYLE_ITALICS)
-            except BadRoute:
-                self._head = reset
-                self._emit_text("''")
-                self._emit_style_tag("b", "'''", stack)
-            else:
-                self._push()
-                self._emit_style_tag("b", "'''", stack)
-                self._emit_all(stack2)
-                self._emit_style_tag("i", "''", self._pop())
-
-    def _is_end_around_style(self):
-        """Return whether what the current italics or bold are in ends at the head."""
-        this = self._read()
-        if this != self._read(1) or this not in ("}", "]"):
-            return False
-        stack = next(s for s in reversed(self._stacks) if not s[1] & contexts.STYLE)
-        if this == "]":
-            return bool(stack[1] & contexts.WIKILINK)
-        return bool(
-            stack[1] & contexts.TEMPLATE
-            or (stack[1] & contexts.ARGUMENT and self._read(2) == "}")
-        )
-
-    def _parse_style(self):
-        """Parse wiki-style formatting (``''``/``'''`` for italics/bold)."""
-        self._head += 2
-        ticks = 2
-        while self._read() == "'":
-            self._head += 1
-            ticks += 1
-        italics = self._context & contexts.STYLE_ITALICS
-        bold = self._context & contexts.STYLE_BOLD
-
-        if ticks > 5:
-            self._emit_text("'" * (ticks - 5))
-            ticks = 5
-        elif ticks == 4:
-            self._emit_text("'")
-            ticks = 3
-
-        if (italics and ticks in (2, 5)) or (bold and ticks in (3, 5)):
-            if ticks == 5:
-                self._head -= 3 if italics else 2
-            return self._pop()
-        if not self._can_recurse():
-            if ticks == 3:
-                if self._context & contexts.STYLE_SECOND_PASS:
-                    self._emit_text("'")
-                    return self._pop()
-                if self._context & contexts.STYLE_ITALICS:
-                    self._context |= contexts.STYLE_PASS_AGAIN
-            self._emit_text("'" * ticks)
-        elif ticks == 2:
-            self._parse_italics()
-        elif ticks == 3:
-            if self._parse_bold():
-                return self._pop()
-        else:  # ticks == 5
-            self._parse_italics_and_bold()
-        self._head -= 1
+    def _handle_ticks(self):
+        """Handle two or more ticks, which can be italics or bold."""
+        count = 2
+        while self._read(count) == "'":
+            count += 1
+        self._emit_mark("'" * count)
+        self._head += count - 1
 
     def _handle_list_marker(self):
         """Handle a list marker at the head (``#``, ``*``, ``;``, ``:``)."""
@@ -1579,10 +1444,11 @@ class Tokenizer:
         if self._read() == ":" and tags and tags[-1][1] >= start:
             self._emit_text(":")  # A tag began after the ";" and has no end yet
             return
-        self._context ^= contexts.DL_TERM
         if self._read() == ":":
-            self._handle_list_marker()
+            # It does not end the term if it is in italics or bold
+            self._emit_mark(":")
         else:
+            self._context ^= contexts.DL_TERM
             self._emit_text("\n")
 
     def _emit_table_tag(
@@ -1913,9 +1779,7 @@ class Tokenizer:
                     self._emit_text("=")
             elif this == "=" and self._context & contexts.HEADING:
                 return self._handle_heading_end()
-            elif (
-                this == "\n" and self._context & (contexts.HEADING | contexts.STYLE)
-            ) or (self._context & contexts.STYLE and self._is_end_around_style()):
+            elif this == "\n" and self._context & contexts.HEADING:
                 self._fail_route()
             elif this == "&":
                 self._parse_entity()
@@ -1942,10 +1806,13 @@ class Tokenizer:
                     self._emit_text("<")
             elif this == ">" and self._context & contexts.TAG_CLOSE:
                 return self._handle_tag_close_close()
-            elif this == nxt == "'" and not self._skip_style_tags:
-                result = self._parse_style()
-                if result is not None:
-                    return result
+            elif (
+                this == nxt == "'"
+                and not self._skip_style_tags
+                and not self._context & contexts.NO_STYLES
+                and self._can_recurse()
+            ):
+                self._handle_ticks()
             elif this in ("#", "*", ";", ":") and self._is_line_start():
                 self._handle_list()
             elif (
@@ -2036,4 +1903,4 @@ class Tokenizer:
         if self._stacks:  # pragma: no cover (untestable/exceptional case)
             err = "Python tokenizer exited with non-empty token stack"
             raise ParserError(err)
-        return list(result)
+        return styles.read_styles(result, self.MAX_DEPTH)

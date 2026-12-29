@@ -70,13 +70,6 @@ Local (stack-specific) contexts:
     * :const:`TAG_BODY`
     * :const:`TAG_CLOSE`
 
-* :const:`STYLE`
-
-    * :const:`STYLE_ITALICS`
-    * :const:`STYLE_BOLD`
-    * :const:`STYLE_PASS_AGAIN`
-    * :const:`STYLE_SECOND_PASS`
-
 * :const:`DL_TERM`
 
 * :const:`SAFETY_CHECK`
@@ -103,7 +96,6 @@ Local (stack-specific) contexts:
 Global contexts:
 
 * :const:`GL_HEADING`
-* :const:`GL_SECOND_PASS`
 
 Aggregate contexts:
 
@@ -113,6 +105,7 @@ Aggregate contexts:
 * :const:`PARAMETER`
 * :const:`NO_WIKILINKS`
 * :const:`NO_EXT_LINKS`
+* :const:`NO_STYLES`
 
 """
 
@@ -158,12 +151,6 @@ TAG_BODY = 1 << 17
 TAG_CLOSE = 1 << 18
 TAG = TAG_OPEN + TAG_ATTR + TAG_BODY + TAG_CLOSE
 
-STYLE_ITALICS = 1 << 19
-STYLE_BOLD = 1 << 20
-STYLE_PASS_AGAIN = 1 << 21
-STYLE_SECOND_PASS = 1 << 22
-STYLE = STYLE_ITALICS + STYLE_BOLD + STYLE_PASS_AGAIN + STYLE_SECOND_PASS
-
 DL_TERM = 1 << 23
 
 HAS_TEXT = 1 << 24
@@ -204,11 +191,10 @@ HTML_ENTITY = 1 << 37
 # Global contexts:
 
 GL_HEADING = 1 << 0
-GL_SECOND_PASS = 1 << 1
 
 # Aggregate contexts:
 
-FAIL = TEMPLATE + ARGUMENT + WIKILINK + EXT_LINK_TITLE + HEADING + TAG + STYLE + TABLE
+FAIL = TEMPLATE + ARGUMENT + WIKILINK + EXT_LINK_TITLE + HEADING + TAG + TABLE
 UNSAFE = (
     TEMPLATE_NAME
     + WIKILINK_TITLE
@@ -221,6 +207,7 @@ DOUBLE = TEMPLATE_PARAM_KEY + TAG_CLOSE + TABLE_ROW_OPEN
 PARAMETER = TEMPLATE_PARAM_KEY + TEMPLATE_PARAM_VALUE + ARGUMENT_DEFAULT
 NO_WIKILINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK_URI
 NO_EXT_LINKS = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE + EXT_LINK
+NO_STYLES = TEMPLATE_NAME + ARGUMENT_NAME + WIKILINK_TITLE
 
 
 def describe(context):

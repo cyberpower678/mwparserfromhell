@@ -252,11 +252,17 @@ def test_many_nested_braces_and_tags(tokenizer, start, end):
         ("<nowiki>", "</a"),
         ("", "<!--a"),
         ("{{a|", "[[<]]"),
+        ("", "'''a"),
+        (";", ":a"),
+        ("a", "<!--b-->'''"),
     ],
     ids=[
         "ends without a right angle in a raw tag",
         "comments without an end",
         "links with an invalid title in a parameter",
+        "ticks on one line",
+        "colons after a term",
+        "ticks after comments",
     ],
 )
 def test_time_is_proportional(tokenizer, start, repeated):
@@ -299,20 +305,6 @@ def test_open_templates(monkeypatch):
         count = 0
         assert tokenizer().tokenize(text) == [tokens.Text(text=text)]
         assert count < 20 * 100
-
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        # The second time, the marks are text and do not hide the end any more
-        ("{{a|{{b|''c}}}}\n'''d", tokens.TemplateOpen()),
-    ],
-    ids=["italics"],
-)
-def test_open_template_read_again(text, expected):
-    """something is found although a template in it has no end the first time"""
-    for tokenizer in [tok for tok in [CTokenizer, PyTokenizer] if tok is not None]:
-        assert expected in tokenizer().tokenize(text)
 
 
 class CountingTokenizer(PyTokenizer):
@@ -590,6 +582,10 @@ def test_out_of_memory():
         check("<a b='c")
         # Failed routes are remembered, without which this has other tokens
         check("=''a'''")
+        # Ticks and colons can be tags or a part of the text next to them
+        check(";a:''b:'''c''''''d\\n''''<b>'''''e</b>:")
+        # Names that are not ASCII need memory to be compared
+        check("''<\\u00e4>b</\\u00c4>")
         # Too long for a new buffer, so it has to grow
         for text in "[{}:b c]", "{}:b", "</{}>", "<pre>a</{}></pre>":
             check(text.format("a" * 33))
@@ -649,6 +645,7 @@ def test_no_leak_out_of_memory():
         check("<!--a-->")
         check("</br>")
         check("<pre>a</b></pre>")
+        check(";a:''b'''c\\n''<ref>''d</ref >e:")
         """
     )
     result = subprocess.run(

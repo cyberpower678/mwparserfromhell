@@ -652,14 +652,14 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="a
 name:   separate_all
 label:  all tags whose contents are a text of their own, one with another inside
 input:  "<references><ref>''a</ref></references><poem>[[b</poem>]]<indicator name=c>[http://d</indicator> e]"
-output: [TagOpenOpen(), Text(text="references"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="''a"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="references"), TagCloseClose(), TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="[[b"), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="]]"), TagOpenOpen(), Text(text="indicator"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="name"), TagAttrEquals(), Text(text="c"), TagCloseOpen(padding=""), Text(text="["), ExternalLinkOpen(brackets=False), Text(text="http://d"), ExternalLinkClose(), TagOpenClose(), Text(text="indicator"), TagCloseClose(), Text(text=" e]")]
+output: [TagOpenOpen(), Text(text="references"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="a"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="references"), TagCloseClose(), TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="[[b"), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="]]"), TagOpenOpen(), Text(text="indicator"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="name"), TagAttrEquals(), Text(text="c"), TagCloseOpen(padding=""), Text(text="["), ExternalLinkOpen(brackets=False), Text(text="http://d"), ExternalLinkClose(), TagOpenClose(), Text(text="indicator"), TagCloseClose(), Text(text=" e]")]
 
 ---
 
 name:   separate_crossing
 label:  tags whose contents are a text of their own; the outer one ends first
 input:  "<poem><ref>''foo</poem>bar</ref>''"
-output: [TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="<ref>''foo"), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="bar</ref>''")]
+output: [TagOpenOpen(), Text(text="poem"), TagCloseOpen(padding=""), Text(text="<ref>"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="poem"), TagCloseClose(), Text(text="bar</ref>"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
@@ -715,7 +715,7 @@ output: [TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="fo
 name:   single_open_quotes
 label:  a tag that supports being single; quote marks without an end in one do not reach the next one
 input:  "<ul>\n<li>''foo</li>\n<li>''bar''</li>\n</ul>"
-output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="''foo"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenClose(), Text(text="ul"), TagCloseClose()]
 
 ---
 

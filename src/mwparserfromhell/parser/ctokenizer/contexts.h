@@ -55,12 +55,6 @@ SOFTWARE.
 #define LC_TAG_BODY                 0x0000000000020000
 #define LC_TAG_CLOSE                0x0000000000040000
 
-#define LC_STYLE                    0x0000000000780000
-#define LC_STYLE_ITALICS            0x0000000000080000
-#define LC_STYLE_BOLD               0x0000000000100000
-#define LC_STYLE_PASS_AGAIN         0x0000000000200000
-#define LC_STYLE_SECOND_PASS        0x0000000000400000
-
 #define LC_DLTERM                   0x0000000000800000
 
 #define LC_SAFETY_CHECK             0x000000007F000000
@@ -85,14 +79,13 @@ SOFTWARE.
 
 /* Global contexts */
 
-#define GL_HEADING     0x1
-#define GL_SECOND_PASS 0x2
+#define GL_HEADING 0x1
 
 /* Aggregate contexts */
 
 #define AGG_FAIL                                                                       \
     (LC_TEMPLATE | LC_ARGUMENT | LC_WIKILINK | LC_EXT_LINK_TITLE | LC_HEADING |        \
-     LC_TAG | LC_STYLE | LC_TABLE_OPEN)
+     LC_TAG | LC_TABLE_OPEN)
 #define AGG_UNSAFE                                                                     \
     (LC_TEMPLATE_NAME | LC_WIKILINK_TITLE | LC_EXT_LINK_TITLE |                        \
      LC_TEMPLATE_PARAM_KEY | LC_ARGUMENT_NAME | LC_TAG_CLOSE)
@@ -103,6 +96,7 @@ SOFTWARE.
     (LC_TEMPLATE_NAME | LC_ARGUMENT_NAME | LC_WIKILINK_TITLE | LC_EXT_LINK_URI)
 #define AGG_NO_EXT_LINKS                                                               \
     (LC_TEMPLATE_NAME | LC_ARGUMENT_NAME | LC_WIKILINK_TITLE | LC_EXT_LINK)
+#define AGG_NO_STYLES (LC_TEMPLATE_NAME | LC_ARGUMENT_NAME | LC_WIKILINK_TITLE)
 
 /* Tag contexts */
 

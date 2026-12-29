@@ -250,8 +250,9 @@ def test_get():
         ("x", "http://b.c/?d=e|f", "{{a|x=http://b.c/?d=e&#124;f}}"),
         ("x", "|[[b|c]]|=", "{{a|x=&#124;[[b|c]]&#124;=}}"),
         ("1", "[http://b.c]=", "{{a|[http://b.c]&#61;}}"),
-        # A pipe in formatting or in a tag stays, it can belong to another parameter
-        ("x", "'''b|c''' <b>|</b>", "{{a|x='''b|c''' <b>|</b>}}"),
+        ("x", "'''b|c ''d|e''", "{{a|x='''b&#124;c ''d&#124;e''}}"),
+        # A pipe in a tag stays, it can belong to another parameter
+        ("x", "<b>|</b>", "{{a|x=<b>|</b>}}"),
     ],
 )
 def test_add_escapes(name, value, expected):
@@ -314,25 +315,31 @@ def test_add_showkey_before_hidden():
     "text, value, expected",
     [
         ("{{a|b|c}}", '<i class="d">e</i>', '{{a|1=<i class="d">e</i>|2=c}}'),
-        ("{{a|b|c}}", "''d=e''", "{{a|1=''d=e''|2=c}}"),
+        ("{{a|b|c}}", "<b>d=e</b>", "{{a|1=<b>d=e</b>|2=c}}"),
         ("{{a|b|c}}", '<ref name="d">e</ref>', '{{a|<ref name="d">e</ref>|c}}'),
         ("{{a|b|c}}", "<nowiki>=</nowiki>", "{{a|<nowiki>=</nowiki>|c}}"),
         ("{{a|b|c}}", "[http://d <i e=f>g</i>]", "{{a|1=[http://d <i e=f>g</i>]|2=c}}"),
         ("{{a|b|c}}", "=d", "{{a|&#61;d|c}}"),
+        (
+            "{{a|b|c}}",
+            "''d=e [http://f?g=h]''",
+            "{{a|''d&#61;e [http://f?g&#61;h]''|c}}",
+        ),
         # These equal signs do not count, so all keys stay hidden
         ("{{a|b| c }}", "''{{d|e=f}}''", "{{a|''{{d|e=f}}''| c }}"),
         ("{{a|b| c }}", "<b>[[d|e=f]]</b>", "{{a|<b>[[d|e=f]]</b>| c }}"),
         ("{{a|b| c }}", "''d<!--=-->''", "{{a|''d<!--=-->''| c }}"),
         ("{{a|b| c }}", "<b><ref name=d /></b>", "{{a|<b><ref name=d /></b>| c }}"),
-        ("{{a|b|c}}", "''[http://d?e=f]''", "{{a|1=''[http://d?e=f]''|2=c}}"),
+        ("{{a|b|c}}", "<b>[http://d?e=f]</b>", "{{a|1=<b>[http://d?e=f]</b>|2=c}}"),
+        ("{{a|b|c}}", "<b>''d=e''</b>", "{{a|1=<b>''d=e''</b>|2=c}}"),
         ("{{a|b|c}}", "<b><i d=e>f</i></b>", "{{a|1=<b><i d=e>f</i></b>|2=c}}"),
-        ("{{a#d|b|c}}", "''d=e''", "{{a#d|1=''d=e''|2=c}}"),
+        ("{{a#d|b|c}}", "<b>d=e</b>", "{{a#d|1=<b>d=e</b>|2=c}}"),
         # A parser function would print the key
         ("{{#if:a|b|c}}", "<i d=e>f</i>", "{{#if:a|<i d=e>f</i>|c}}"),
-        ("{{safesubst:#if:a|b|c}}", "''d=e''", "{{safesubst:#if:a|''d=e''|c}}"),
-        ("{{<!--b-->#if:a|b|c}}", "''d=e''", "{{<!--b-->#if:a|''d=e''|c}}"),
+        ("{{safesubst:#if:a|b|c}}", "''d=e''", "{{safesubst:#if:a|''d&#61;e''|c}}"),
+        ("{{<!--b-->#if:a|b|c}}", "''d=e''", "{{<!--b-->#if:a|''d&#61;e''|c}}"),
         ("{{gender:a|b|c}}", "<i d=e>f</i>", "{{gender:a|<i d=e>f</i>|c}}"),
-        ("{{PLURAL:2|b|c}}", "''d=e''", "{{PLURAL:2|''d=e''|c}}"),
+        ("{{PLURAL:2|b|c}}", "''d=e''", "{{PLURAL:2|''d&#61;e''|c}}"),
     ],
 )
 def test_add_markup_with_equals(text, value, expected):
@@ -992,6 +999,12 @@ def test_remove():
             "{{a |b=c |d=e\xa0 |new=x}}",
             "{{a |b=c |new=x |d=e\xa0}}",
         ),
+        # The last value ends in italics
+        (
+            "{{a |b= c |d= ''e  }}",
+            "{{a |b= c |d= ''e |new= x  }}",
+            "{{a |b= c |new= x |d= ''e  }}",
+        ),
     ],
 )
 def test_add_spacing(text, end, before_last):
@@ -1059,6 +1072,15 @@ def test_add_keeps_indentation(name, value, expected):
     assert expected == node
 
 
+def test_add_keeps_given_italics():
+    """test that italics that are elsewhere too do not lose the space at their end"""
+    node = parse("{{a |b=''c }}").filter_templates()[0]
+    italics = node.get("b").value.filter_tags()[0]
+    node.add("d", "e")
+    assert "{{a |b=''c |d=e }}" == node
+    assert "''c " == italics
+
+
 def test_heading_at_end_of_value():
     """test that a heading at the end of a value keeps its line end
 
@@ -1118,6 +1140,8 @@ def test_add_last_value_again(text, expected):
         ("{{a |b=c |d=e}}", "http://f/{x}", "{{a |b=c |d=e |new=http://f/{x} }}"),
         ("{{a|b=c}}", "http://f/{{x}}", "{{a|b=c|new=http://f/{{x}}}}"),
         ("{{a|b=c}}", "{{{x}}}", "{{a|b=c|new={{{x}}}}}"),
+        ("{{a|b=c}}", "''{x}", "{{a|b=c|new=''{x} }}"),
+        ("{{a|b=c}}", "''{{x}}", "{{a|b=c|new=''{{x}}}}"),
     ],
 )
 def test_add_value_with_brace_at_end(text, value, expected):
@@ -1147,6 +1171,8 @@ def test_change_value_to_one_with_brace_at_end():
         # A brace would close the template, and the line of a heading would hide its end
         ("{{a|b={c}|d=e}}", "{{a|b={c} }}"),
         ("{{a |b={c} |d=e}}", "{{a |b={c} }}"),
+        ("{{a |b='''''{c} |d=e}}", "{{a |b='''''{c} }}"),
+        ("{{a |b='''''c |d=e}}", "{{a |b='''''c}}"),
         ("{{a |b=\n== c ==\n|d=e}}", "{{a |b=\n== c ==\n}}"),
         # The whitespace is a part of the value
         ("{{a|b |d=e}}", "{{a|b }}"),

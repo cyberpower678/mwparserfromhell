@@ -38,7 +38,7 @@ from .argument import Argument
 from .external_link import ExternalLink
 from .extras import Parameter
 from .html_entity import HTMLEntity
-from .tag import Tag
+from .tag import STYLE_MARKUP, Tag, is_open_style
 from .text import Text
 
 if TYPE_CHECKING:
@@ -140,6 +140,13 @@ class Template(Node):
                 node = copy(node)  # It can be of a class with more in it
                 node.url = cls._surface_escape(node.url, char)
                 node.title = node.title and cls._surface_escape(node.title, char)
+            elif (
+                isinstance(node, Tag)
+                and node.wiki_markup in STYLE_MARKUP
+                and char in node.contents
+            ):
+                node = copy(node)
+                node.contents = cls._surface_escape(node.contents, char)
             elif isinstance(node, Text) and char in node:
                 first, *rest = str(node).split(char)
                 nodes.append(Text(first))
@@ -245,14 +252,24 @@ class Template(Node):
         if space.startswith(end):
             value.append(space[len(end) :])
             return
-        length, nodes = len(end), value.nodes
-        while length > 0 and isinstance(nodes[-1], Text):
-            # This does not change the old nodes, because others can use them too
+        cls._cut_end(value.nodes, len(end))
+        value.append(space)
+
+    @classmethod
+    def _cut_end(cls, nodes: list[Node], length: int) -> None:
+        """Remove so many characters of text from the end of a list of nodes.
+
+        The old nodes stay as they are, because others can use them too.
+        """
+        while length > 0 and nodes and isinstance(nodes[-1], Text):
             text = str(nodes.pop())
             if len(text) > length:
                 nodes.append(Text(text[:-length]))
             length -= len(text)
-        value.append(space)
+        if length > 0 and nodes and is_open_style(nodes[-1]):
+            nodes[-1] = node = copy(nodes[-1])
+            node.contents = parse_anything([node.contents])  # With a list of its own
+            cls._cut_end(node.contents.nodes, length)
 
     def _get_spacing_conventions(
         self, use_names: bool
@@ -334,7 +351,9 @@ class Template(Node):
         another tag, because MediaWiki knows them before it looks for one.
         """
         for node in code.nodes:
-            if isinstance(node, Tag):
+            if isinstance(node, Tag) and node.wiki_markup in STYLE_MARKUP:
+                parts, inside = [node.contents], in_tag
+            elif isinstance(node, Tag):
                 if not is_parsable(str(node.tag)) or is_separate(str(node.tag)):
                     continue
                 if any(attr.value is not None for attr in node.attributes):
@@ -350,15 +369,17 @@ class Template(Node):
                 return True
         return False
 
-    @staticmethod
-    def _ends_with_brace(code: Wikicode) -> bool:
+    @classmethod
+    def _ends_with_brace(cls, code: Wikicode) -> bool:
         """Return whether *code* ends with a brace that could close the template."""
-        nodes = code.nodes
-        if nodes and isinstance(nodes[-1], ExternalLink) and not nodes[-1].brackets:
-            nodes = nodes[-1].url.nodes
-        if not nodes or isinstance(nodes[-1], (Argument, Template)):
+        if not code.nodes:
             return False
-        return nodes[-1].endswith("}")
+        node = code.nodes[-1]
+        if isinstance(node, ExternalLink) and not node.brackets:
+            return cls._ends_with_brace(node.url)
+        if is_open_style(node):
+            return cls._ends_with_brace(node.contents)
+        return not isinstance(node, (Argument, Template)) and node.endswith("}")
 
     def _fix_dependendent_params(self, i: int) -> None:
         """Unhide keys if necessary after removing the param at index *i*."""
@@ -490,10 +511,10 @@ class Template(Node):
 
         *name* and *value* can be anything parsable by
         :func:`.utils.parse_anything`; pipes and equal signs are automatically
-        escaped from *value* when appropriate. This is only done in text and in
-        links. A pipe in formatting, in a tag, or in a table still ends the parameter
-        on the wiki, and all other markup in *value* works as usual. So escape a text
-        first if it comes from somewhere else, like the title of a web page.
+        escaped from *value* when appropriate. This is only done in text, italics,
+        bold, and links. A pipe in a tag or in a table still ends the parameter on the
+        wiki, and all other markup in *value* works as usual. So escape a text first if
+        it comes from somewhere else, like the title of a web page.
 
         If *name* is already a parameter in the template, we'll replace its
         value.

@@ -62,8 +62,21 @@ PyObject *TagCloseSelfclose;
 PyObject *TagOpenClose;
 PyObject *TagCloseClose;
 
+PyObject *str_text;
+PyObject *str_wiki_markup;
+PyObject *str_suppress_space;
+
+PyObject *str_empty;
+PyObject *str_tag_b;
+PyObject *str_tag_dd;
+PyObject *str_tag_i;
+PyObject *str_markup_bold;
+PyObject *str_markup_colon;
+PyObject *str_markup_italics;
+
 /*
-    Load individual tokens into globals from the given Python module object.
+    Load individual tokens into globals from the given Python module object, and create
+    the strings that are used with them.
 */
 void
 load_tokens_from_module(PyObject *module)
@@ -106,4 +119,32 @@ load_tokens_from_module(PyObject *module)
     TagCloseSelfclose = PyObject_GetAttrString(module, "TagCloseSelfclose");
     TagOpenClose = PyObject_GetAttrString(module, "TagOpenClose");
     TagCloseClose = PyObject_GetAttrString(module, "TagCloseClose");
+
+    str_text = PyUnicode_InternFromString("text");
+    str_wiki_markup = PyUnicode_InternFromString("wiki_markup");
+    str_suppress_space = PyUnicode_InternFromString("suppress_space");
+
+    str_empty = PyUnicode_InternFromString("");
+    str_tag_b = PyUnicode_InternFromString("b");
+    str_tag_dd = PyUnicode_InternFromString("dd");
+    str_tag_i = PyUnicode_InternFromString("i");
+    str_markup_bold = PyUnicode_InternFromString("'''");
+    str_markup_colon = PyUnicode_InternFromString(":");
+    str_markup_italics = PyUnicode_InternFromString("''");
+}
+
+/*
+    Return a new token with one value, or without any if that is NULL.
+*/
+PyObject *
+create_token(PyObject *class, PyObject *name, PyObject *value)
+{
+    PyTypeObject *type = (PyTypeObject *) class;
+    // The classes are subclasses of dict, and calling one would only do this too
+    PyObject *token = type->tp_new(type, NOARGS, NULL);
+
+    if (token && value && PyDict_SetItem(token, name, value)) {
+        Py_CLEAR(token);
+    }
+    return token;
 }

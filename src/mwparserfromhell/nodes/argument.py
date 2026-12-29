@@ -77,7 +77,7 @@ class Argument(Node):
 
     @name.setter
     def name(self, value: Any) -> None:
-        self._name = parse_anything(value)
+        self._name = parse_anything(value, skip_style_tags=True)
 
     @property
     def default(self) -> Wikicode | None:

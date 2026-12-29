@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Generator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from ..definitions import is_visible
 from ..utils import parse_anything
@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from ..wikicode import Wikicode
 
 __all__ = ["Tag"]
+
+# How italics and bold start
+STYLE_MARKUP = ("''", "'''")
 
 # How cells and captions of tables start. A pipe follows after their attributes
 _CELL_MARKUP = ("|", "||", "!", "!!", "|+")
@@ -294,6 +297,10 @@ class Tag(Node):
         this is set to the same value. If they were different, as in a table or a
         cell of it, this stays as it is. If :attr:`wiki_markup` is set to a
         ``False`` value, this is set to ``None``.
+
+        For italics and bold that have no end, as in ``''foo``, this is ``None``. They
+        go on to the end of the line, so what is put after them there is in italics or
+        bold too. To change that, set this to their :attr:`wiki_markup`.
         """
         return self._closing_wiki_markup
 
@@ -349,7 +356,7 @@ class Tag(Node):
         value), and after the equal sign (ignored if no value), respectively.
         """
         if value is not None:
-            value = parse_anything(value)
+            value = parse_anything(value, skip_style_tags=True)
         quotes = Attribute._fit_quotes(Attribute.coerce_quotes(quotes), value)
         attr = Attribute(parse_anything(name), value, quotes)
         attr.pad_first = pad_first
@@ -368,3 +375,12 @@ class Tag(Node):
             raise ValueError(name)
         for attr in attrs:
             self.attributes.remove(attr)
+
+
+def is_open_style(node: Node) -> TypeGuard[Tag]:
+    """Return whether *node* is italics or bold that have no end, as in ``''foo``."""
+    return (
+        isinstance(node, Tag)
+        and node.wiki_markup in STYLE_MARKUP
+        and not node.closing_wiki_markup
+    )

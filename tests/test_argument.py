@@ -102,6 +102,8 @@ def test_name():
     node2.name = "héhehé"
     assert_wikicode_equal(wraptext("héhehé"), node1.name)
     assert_wikicode_equal(wraptext("héhehé"), node2.name)
+    node1.name = "a''b"  # Ticks are text, as in a page
+    assert_wikicode_equal(wraptext("a''b"), node1.name)
 
 
 def test_default():

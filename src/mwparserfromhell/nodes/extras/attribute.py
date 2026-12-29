@@ -137,7 +137,7 @@ class Attribute(StringMixIn):
         if newval is None:
             self._value = None
         else:
-            code = parse_anything(newval)
+            code = parse_anything(newval, skip_style_tags=True)
             quotes = self._value_needs_quotes(code)
             if quotes and (not self.quotes or self.quotes not in quotes):
                 self._quotes = quotes[0]

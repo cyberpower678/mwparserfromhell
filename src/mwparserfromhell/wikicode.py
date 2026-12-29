@@ -38,6 +38,7 @@ from .nodes import (
     Text,
     Wikilink,
 )
+from .nodes.tag import is_open_style
 from .smart_list import SmartList
 from .smart_list.list_proxy import ListProxy
 from .string_mixin import StringMixIn
@@ -304,7 +305,7 @@ class Wikicode(StringMixIn):
             raise ValueError(obj)
         wanted = [str(node) for node in obj.nodes]
         text = "".join(wanted)
-        results = []
+        results: list[tuple[bool, Wikicode, slice]] = []
         contexts: list[Wikicode] = [self]
         while contexts:
             context = contexts.pop()
@@ -319,10 +320,11 @@ class Wikicode(StringMixIn):
                 stop -= 1
                 if recursive and text in present[stop]:
                     contexts.extend(context.get(stop).__children__())
-        if not results:
-            if not recursive:
-                raise ValueError(obj)
-            results.append((False, self, slice(0, len(self.nodes))))
+        if not results and not recursive:
+            raise ValueError(obj)
+        if recursive and (not results or any(map(is_open_style, obj.nodes))):
+            # Italics without an end can be a part of others in another place
+            results = [(False, self, slice(0, len(self.nodes)))]
         return results
 
     def _get_tree(

@@ -85,7 +85,7 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), ExternalLink
 name:   incomplete_inside_everything
 label:  a comment that doesn't close hides the end of all that is around it
 input:  "{{a|b=[[c|''d<!--e'']]}}"
-output: [Text(text="{{a|b=[[c|''d"), CommentStart(), Text(text="e'']]}}"), CommentEnd(implicit=True)]
+output: [Text(text="{{a|b=[[c|"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="d"), CommentStart(), Text(text="e'']]}}"), CommentEnd(implicit=True), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 

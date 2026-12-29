@@ -231,6 +231,9 @@ def test_wiki_markup():
         ("{|\n|a\n|}", "td", None, "{|\n<td>a\n</td>|}"),
         ("* a", "li", "#", "# a"),
         ("----", "hr", "-----", "-----"),
+        ("''a", "i", "'''", "'''a"),
+        ("''a", "i", None, "<i>a</i>"),
+        ("a''", "i", None, "a<i></i>"),
     ],
 )
 def test_set_wiki_markup(text, tag, markup, expected):
@@ -422,6 +425,15 @@ def test_closing_wiki_markup():
     assert '{| id="foo"\n|}' == node2
 
 
+def test_closing_wiki_markup_without_end():
+    """italics without an end should get one if their closing markup is set"""
+    code = parse("''a\nb")
+    node = code.filter_tags()[0]
+    assert node.closing_wiki_markup is None
+    node.closing_wiki_markup = node.wiki_markup
+    assert "''a''\nb" == code
+
+
 def test_has():
     """test Tag.has()"""
     node = Tag(wraptext("ref"), wraptext("cite"), [agen("name", "foo")])
@@ -519,6 +531,17 @@ def test_add():
         node.add("name", "foo", quotes="bar")
     with pytest.raises(ValueError):
         node.add("name", "a bc d", quotes=None)
+
+
+@pytest.mark.parametrize("value", ["O''Neil b", "''a b", "''a b''"])
+def test_add_with_ticks_in_value(value):
+    """ticks in the value of an attribute should be text, as in a page"""
+    node = Tag("ref")
+    with pytest.raises(ValueError):
+        node.add("name", value, quotes=None)
+    node.add("name", value)
+    assert f'<ref name="{value}"></ref>' == node
+    assert_wikicode_equal(wraptext(value), node.get("name").value)
 
 
 @pytest.mark.parametrize(

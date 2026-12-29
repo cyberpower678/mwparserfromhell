@@ -176,10 +176,11 @@ the source code only. This has several implications:
   contents of the template.
 
 * MediaWiki first looks for comments, for templates with their parameters, and for
-  tags like ``<ref>``. Links, formatting, and all other tags come after that, when
-  the comments are gone. mwparserfromhell reads everything in one go. So a URL
-  with a comment inside of ``http://`` is not found, and ``{{foo|''a|b''}}`` has
-  one parameter here and two on the wiki.
+  tags like ``<ref>``. Links and all other tags come after that, when the comments
+  are gone. mwparserfromhell reads everything but italics and bold in one go. So a
+  URL with a comment inside of ``http://`` is not found, nor is ``''`` with one
+  between the ticks, and ``{{foo|<b>a|b</b>}}`` has one parameter here and two on
+  the wiki.
 
 * A ``>`` between quotes does not end a tag. On the wiki, ``<ref name="a>b">``
   ends after the ``a``.
@@ -193,28 +194,27 @@ the source code only. This has several implications:
   some of them, depending on whether the page is shown or transcluded.
 
 * When different syntax elements cross over each other, as in
-  ``<b>''Hello</b>, world!''``, the parser gets confused because this cannot
+  ``<b>[[Hello|Hello</b>, world!]]``, the parser gets confused because this cannot
   be represented by an ordinary syntax tree. Instead, the parser will treat the
-  first syntax construct as plain text. In this case, only the italic tag would
-  be properly parsed. If ``''`` or ``'''`` crosses the end of a template or link,
-  as in ``{{echo|''Hello}}, world!''``, only the template or link is. Tags like
-  ``<ref>`` are an exception too: they always end at the first ``</ref>``, because
-  MediaWiki cuts them out before anything else.
-
-  **Workaround:** Since this commonly occurs with text formatting and text
-  formatting is often not of interest to users, you may pass
-  *skip_style_tags=True* to ``mwparserfromhell.parse()``. This treats ``''``
-  and ``'''`` as plain text.
+  first syntax construct as plain text. In this case, only the link would be
+  properly parsed. Tags like ``<ref>`` are an exception: they always end at the
+  first ``</ref>``, because MediaWiki cuts them out before anything else.
 
   A future version of mwparserfromhell may include multiple parsing modes to
   get around this restriction more sensibly.
 
-* Italics and bold end with the line, as in MediaWiki, unless there is a tag
-  like ``<small>`` in them that goes on after it. If ``''`` or ``'''`` has no
-  partner on its line, it is treated as plain text, while MediaWiki closes it
-  at the end of the line, or of the wikilink if it is in the text of one.
-  MediaWiki also has a rule for lines with an odd number of both, which
-  mwparserfromhell does not always follow.
+* ``''`` and ``'''`` never get in the way of other syntax elements. Each line is
+  read with the rules of MediaWiki, so italics and bold without an end go on to the
+  end of the line, or of the template parameter, table cell, or wikilink they are in.
+  MediaWiki also lets them overlap, as in ``''foo'''bar''baz'''``, and start or end
+  inside of a tag or an external link. A tree cannot do that, so ``baz`` is not bold
+  here. In ``<b>''Hello</b>, world!''``, ``world`` is not in italics, and in
+  ``''Hello <b>big'' world</b>!`` it is. An empty tag stands for the ticks that are
+  left over. Do not remove it, because on the wiki these ticks still end something.
+
+  If you are not interested in text formatting, you may pass
+  *skip_style_tags=True* to ``mwparserfromhell.parse()``. This treats ``''``
+  and ``'''`` as plain text.
 
 Additionally, the parser lacks awareness of certain wiki-specific settings:
 

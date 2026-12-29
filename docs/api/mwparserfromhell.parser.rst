@@ -22,6 +22,13 @@ parser Package
     :members:
     :undoc-members:
 
+:mod:`styles` Module
+--------------------
+
+.. automodule:: mwparserfromhell.parser.styles
+    :members:
+    :undoc-members:
+
 :mod:`tokenizer` Module
 -----------------------
 

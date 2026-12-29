@@ -102,6 +102,8 @@ def test_title():
     node2.title = "héhehé"
     assert_wikicode_equal(wraptext("héhehé"), node1.title)
     assert_wikicode_equal(wraptext("héhehé"), node2.title)
+    node1.title = "Paise d''o sole"  # Ticks are text, as in a page
+    assert_wikicode_equal(wraptext("Paise d''o sole"), node1.title)
 
 
 def test_text():

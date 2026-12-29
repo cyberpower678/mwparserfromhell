@@ -65,7 +65,7 @@ Tokenizer_push(Tokenizer *self, uint64_t context)
 int
 Tokenizer_push_textbuffer(Tokenizer *self)
 {
-    PyObject *text, *kwargs, *token;
+    PyObject *text, *token;
     Textbuffer *buffer = self->topstack->textbuffer;
 
     if (buffer->length == 0) {
@@ -75,15 +75,8 @@ Tokenizer_push_textbuffer(Tokenizer *self)
     if (!text) {
         return -1;
     }
-    kwargs = PyDict_New();
-    if (!kwargs || PyDict_SetItemString(kwargs, "text", text)) {
-        Py_XDECREF(kwargs);
-        Py_DECREF(text);
-        return -1;
-    }
+    token = create_token(Text, str_text, text);
     Py_DECREF(text);
-    token = PyObject_Call(Text, NOARGS, kwargs);
-    Py_DECREF(kwargs);
     if (!token) {
         return -1;
     }
@@ -238,11 +231,9 @@ Tokenizer_memoize_bad_route(Tokenizer *self)
 void *
 Tokenizer_fail_route(Tokenizer *self)
 {
-    uint64_t context = self->topstack->context;
-
     Tokenizer_memoize_bad_route(self);
     Tokenizer_delete_top_of_stack(self);
-    FAIL_ROUTE(context);
+    FAIL_ROUTE();
     return NULL;
 }
 
@@ -266,7 +257,7 @@ Tokenizer_check_route(Tokenizer *self, uint64_t context)
     struct avl_tree_node *node = (struct avl_tree_node *) (&ident + 1);
 
     if (avl_tree_lookup_node(self->bad_routes, node, compare_nodes)) {
-        FAIL_ROUTE(context);
+        FAIL_ROUTE();
         return -1;
     }
     return 0;

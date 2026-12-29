@@ -64,6 +64,21 @@ extern PyObject *TagCloseSelfclose;
 extern PyObject *TagOpenClose;
 extern PyObject *TagCloseClose;
 
+/* Names of values in tokens, and some of the values */
+
+extern PyObject *str_text;
+extern PyObject *str_wiki_markup;
+extern PyObject *str_suppress_space;
+
+extern PyObject *str_empty;
+extern PyObject *str_tag_b;
+extern PyObject *str_tag_dd;
+extern PyObject *str_tag_i;
+extern PyObject *str_markup_bold;
+extern PyObject *str_markup_colon;
+extern PyObject *str_markup_italics;
+
 /* Functions */
 
 void load_tokens_from_module(PyObject *);
+PyObject *create_token(PyObject *, PyObject *, PyObject *);

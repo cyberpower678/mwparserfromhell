@@ -56,13 +56,8 @@ SOFTWARE.
 
 /* Error handling macros */
 
-#define BAD_ROUTE         self->route_state
-#define BAD_ROUTE_CONTEXT self->route_context
-#define FAIL_ROUTE(context)                                                            \
-    do {                                                                               \
-        self->route_state = 1;                                                         \
-        self->route_context = context;                                                 \
-    } while (0)
+#define BAD_ROUTE     self->route_state
+#define FAIL_ROUTE()  self->route_state = 1
 #define RESET_ROUTE() self->route_state = 0
 
 /* The number of tags that is_separate() knows */
@@ -153,10 +148,10 @@ typedef struct {
     int depth;              /* stack recursion depth */
     int nested;             /* the deepest of the stack that was popped last */
     int route_state;        /* whether a BadRoute has been triggered */
-    uint64_t route_context; /* context when the last BadRoute was triggered */
     avl_tree *bad_routes;   /* stack idents for routes known to fail */
     int forgot_route;       /* whether there was no memory to add a route to them */
-    int skip_style_tags;    /* temp fix for the sometimes broken tag parser */
+    int skip_style_tags;    /* whether ticks are only text */
+    int has_marks;          /* whether read_styles() can have something to do */
     int busy;               /* whether a tokenize() call is in progress */
     EndTag end_tags[NUM_SEPARATE_TAGS]; /* the last one found for each of these tags */
 } Tokenizer;

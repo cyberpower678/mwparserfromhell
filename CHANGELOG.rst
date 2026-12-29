@@ -8,8 +8,12 @@ Unreleased
 
 Existing code can notice some of these changes:
 
-- Italics and bold end with their line. If ``''`` or ``'''`` has no partner on
-  it, it is text, which ``strip_code()`` keeps.
+- Italics and bold are read line by line, with the rules of MediaWiki. Without an
+  end on their line, they go on to the end of it, or of the parameter, table cell,
+  or link they are in. ``strip_code()`` leaves out such ticks, and filters with
+  ``recursive=False`` do not find what follows them, because it is in the ``Tag``.
+  Its ``closing_wiki_markup`` is ``None``, and it can be empty.
+- A pipe or an equals sign in italics or bold separates parameters.
 - A comment without an end is a ``Comment`` that holds the rest of the page.
   Nothing in it is found, and to remove it is to remove all of that.
 - Tags like ``<li>`` and ``<td>`` without an end tag are ``Tag`` nodes, and what
@@ -175,11 +179,15 @@ All changes:
   a template or link but is none, like ``{{A}, {B}}``. (#137, #186, #290)
 - Fix links being treated as text if there is a ``<`` or ``>`` after the ``#``
   in their title. (#211)
-- Fix italics and bold going on after the end of their line, which could hide
-  the headings, templates, and tables after them. (#168, #217, #311, #332,
-  #353)
-- Fix italics and bold going on after the end of the template or link they are in,
-  which was not found then.
+- Fix italics and bold hiding the end of what they are in, such as a line, a
+  template, a parameter, a link, or a table cell. They could go on over the
+  headings, templates, and tables after them. (#40, #168, #217, #311, #332, #353)
+- Fix lines with an apostrophe before or after italics or bold, and italics and
+  bold that overlap or have no end, being read in another way than by MediaWiki.
+  (#40, #353)
+- Fix ``''`` in the title of a wikilink, or in the name of a template or argument,
+  being read as italics. It is a part of the name there.
+- ``Template.add()`` escapes pipes and equals signs in italics and bold too.
 - Fix lines with text after the last equals sign being treated as headings.
   (#55)
 - Fix tables after colons being treated as text, and the same for lists,
@@ -193,7 +201,7 @@ All changes:
   than the pure-Python one.
 - Fix ``<nowiki>`` and tags like it going on after an end tag that has a line break
   in front of its bracket.
-- Document more differences to MediaWiki, such as pipes in formatting and very
+- Document more differences to MediaWiki, such as pipes in tags and very
   deeply nested markup.
 
 v0.7.3

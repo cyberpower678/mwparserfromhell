@@ -76,7 +76,7 @@ class Wikilink(Node):
 
     @title.setter
     def title(self, value: Any) -> None:
-        self._title = parse_anything(value)
+        self._title = parse_anything(value, skip_style_tags=True)
 
     @property
     def text(self) -> Wikicode | None:

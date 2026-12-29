@@ -55,23 +55,23 @@ output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(tex
 ---
 
 name:   multiline_italics
-label:  invalid italics: the end is on another line
+label:  italics that end with their line, because the next ticks are on another one
 input:  "foo\nbar''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines''foo\n\nbar"
-output: [Text(text="foo\nbar''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines''foo\n\nbar")]
+output: [Text(text="foo\nbar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="testing"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\ntext\nspanning\n\n\n\n\nmultiple\nlines"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\n\nbar")]
 
 ---
 
 name:   unending_italics
 label:  italics without an ending tag
 input:  "''unending formatting!"
-output: [Text(text="''unending formatting!")]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="unending formatting!"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   misleading_italics_end
 label:  italics with something that looks like an end but isn't
 input:  "''this is 'not' the en'd'<nowiki>''</nowiki>"
-output: [Text(text="''this is 'not' the en'd'"), TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="''"), TagOpenClose(), Text(text="nowiki"), TagCloseClose()]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="this is 'not' the en'd'"), TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="''"), TagOpenClose(), Text(text="nowiki"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 ]
 
 ---
@@ -79,14 +79,14 @@ output: [Text(text="''this is 'not' the en'd'"), TagOpenOpen(), Text(text="nowik
 name:   italics_start_outside_end_inside
 label:  italics that start outside a link and end inside it
 input:  "''foo[[bar|baz'']]spam"
-output: [Text(text="''foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz''"), WikilinkClose(), Text(text="spam")]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), WikilinkClose(), Text(text="spam"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   italics_start_inside_end_outside
 label:  italics that start inside a link and end outside it
 input:  "[[foo|''bar]]baz''spam"
-output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), Text(text="''bar"), WikilinkClose(), Text(text="baz''spam")]
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), WikilinkClose(), Text(text="baz"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="spam"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
@@ -98,16 +98,16 @@ output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(te
 ---
 
 name:   multiline_bold
-label:  invalid bold: the end is on another line
+label:  bold that ends with its line, because the next ticks are on another one
 input:  "foo\nbar'''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines'''foo\n\nbar"
-output: [Text(text="foo\nbar'''testing\ntext\nspanning\n\n\n\n\nmultiple\nlines'''foo\n\nbar")]
+output: [Text(text="foo\nbar"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="testing"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), Text(text="\ntext\nspanning\n\n\n\n\nmultiple\nlines"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), Text(text="\n\nbar")]
 
 ---
 
 name:   unending_bold
 label:  bold without an ending tag
 input:  "'''unending formatting!"
-output: [Text(text="'''unending formatting!")]
+output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="unending formatting!"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -121,14 +121,14 @@ output: [Text(text="'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagClose
 name:   bold_start_outside_end_inside
 label:  bold that start outside a link and end inside it
 input:  "'''foo[[bar|baz''']]spam"
-output: [Text(text="'''foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz'''"), WikilinkClose(), Text(text="spam")]
+output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), WikilinkClose(), Text(text="spam"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
 
 ---
 
 name:   bold_start_inside_end_outside
 label:  bold that start inside a link and end outside it
 input:  "[[foo|'''bar]]baz'''spam"
-output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), Text(text="'''bar"), WikilinkClose(), Text(text="baz'''spam")]
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), WikilinkClose(), Text(text="baz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="spam"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -184,42 +184,42 @@ output: [Text(text="none"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagC
 name:   both_then_bold_on_next_line
 label:  text that starts bold/italic, where only the italics end on the same line
 input:  "'''''both''\nbold'''"
-output: [Text(text="'''"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="both"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\nbold'''")]
+output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="both"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), Text(text="\nbold"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
 
 ---
 
 name:   italics_with_newline_in_other_markup
-label:  italics that hold newlines, but only inside of other markup, and invalid ones that hold a newline of their own
+label:  italics that hold newlines, but only inside of other markup, and others that end at a newline
 input:  "''foo{{bar|\nbaz}}<!--\n-->[[spam|\neggs]]<ref>\nham</ref>''\n''foo\nbar''"
-output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TemplateOpen(), Text(text="bar"), TemplateParamSeparator(), Text(text="\nbaz"), TemplateClose(), CommentStart(), Text(text="\n"), CommentEnd(), WikilinkOpen(), Text(text="spam"), WikilinkSeparator(), Text(text="\neggs"), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\nham"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\n''foo\nbar''")]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TemplateOpen(), Text(text="bar"), TemplateParamSeparator(), Text(text="\nbaz"), TemplateClose(), CommentStart(), Text(text="\n"), CommentEnd(), WikilinkOpen(), Text(text="spam"), WikilinkSeparator(), Text(text="\neggs"), WikilinkClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="\nham"), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\nbar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   italics_do_not_hide_heading
 label:  italics without an end, and a heading and other italics after them
 input:  "''foo\n== bar ==\n''baz''"
-output: [Text(text="''foo\n"), HeadingStart(level=2), Text(text=" bar "), HeadingEnd(), Text(text="\n"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), Text(text=" bar "), HeadingEnd(), Text(text="\n"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   italics_do_not_hide_list
 label:  italics that start in one item of a list and end in the next one
 input:  "* ''foo\n* bar''"
-output: [TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" ''foo\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" bar''")]
+output: [TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text=" bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   five_three
 label:  five ticks to open, three to close (bold)
 input:  "'''''foobar'''"
-output: [Text(text="''"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="foobar"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="foobar"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   five_two
 label:  five ticks to open, two to close (bold)
 input:  "'''''foobar''"
-output: [Text(text="'''"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foobar"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foobar"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -261,14 +261,14 @@ output: [Text(text="foo "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCl
 name:   two_three_two
 label:  two ticks to open, three to close, two afterwards
 input:  "foo ''bar''' baz''"
-output: [Text(text="foo "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar''' baz"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+output: [Text(text="foo "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text=" baz"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose()]
 
 ---
 
 name:   two_four_four
 label:  two ticks to open, four to close, four afterwards
 input:  "foo ''bar'''' baz''''"
-output: [Text(text="foo ''bar'"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text=" baz'"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+output: [Text(text="foo "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar'"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text=" baz'"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
 
 ---
 
@@ -282,7 +282,175 @@ output: [Text(text="''"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagClos
 name:   unending_bold_and_italics
 label:  five ticks (bold and italics) that don't end
 input:  "'''''testing"
-output: [Text(text="'''''testing")]
+output: [TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="testing"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   apostrophe_before_later_bold
+label:  a word in italics with an apostrophe after it, and bold on the same line
+input:  "''foo'''s bar '''baz'''"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo'"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="s bar "), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_single_letter
+label:  one of three for bold is an apostrophe and italics: the one after a single letter
+input:  "foo'''bar''' l'''amour''"
+output: [Text(text="foo"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text=" l'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="amour"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_other_letter
+label:  a letter that has two bytes in UTF-8 is not a single one, so it is the first of the three
+input:  "foo'''bar''' é'''amour''"
+output: [Text(text="foo'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text=" é"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="amour"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_space
+label:  ticks after a space are the last ones to be an apostrophe
+input:  "foo '''bar '''baz'''spam''"
+output: [Text(text="foo "), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar "), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="spam"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_comment
+label:  a comment is not a part of the word
+input:  "foo'''bar''' l<!-- '''\n-->'''amour''"
+output: [Text(text="foo"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text=" l"), CommentStart(), Text(text=" '''\n"), CommentEnd(), Text(text="'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="amour"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_newline
+label:  a space at the end of the line before is not a part of the word
+input:  "foo \n'''bar''' l'''amour''"
+output: [Text(text="foo \n"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text=" l'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="amour"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   apostrophe_after_newline_in_link
+label:  the text of a link is read as one line, so a newline in it is like a letter
+input:  "[[foo|bar \n'''baz''' l'''amour'']]"
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), Text(text="bar \n'"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text=" l"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="amour"), TagOpenClose(), Text(text="i"), TagCloseClose(), WikilinkClose()]
+
+---
+
+name:   overlapping
+label:  italics and bold that overlap, so the bold has to end with the italics
+input:  "''foo'''bar''baz'''spam"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="baz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   overlapping_with_both
+label:  italics and bold that overlap, and five ticks after them
+input:  "''foo'''bar''baz'''''spam"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="baz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="spam"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   only_ticks
+label:  ticks at the end of a line, with nothing after them
+input:  "foo''\nbar'''\nbaz'''''"
+output: [Text(text="foo"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\nbar"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose(), Text(text="\nbaz"), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   italics_end_in_tag
+label:  italics that end in a tag inside of them
+input:  "''foo<sub>bar''</sub>baz"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenOpen(), Text(text="sub"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="sub"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="baz")]
+
+---
+
+name:   italics_start_in_tag
+label:  italics that start in a tag and end after it
+input:  "<small>''foo</small>bar''baz"
+output: [TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="small"), TagCloseClose(), Text(text="bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="baz")]
+
+---
+
+name:   italics_with_newline_in_tag
+label:  italics that end with their line, which ends in a tag inside of them
+input:  "''foo<small>bar\nbaz</small>spam''"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), Text(text="bar\nbaz"), TagOpenClose(), Text(text="small"), TagCloseClose(), Text(text="spam"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   italics_in_tag_after_newline
+label:  italics on the last line of a tag that end after it
+input:  "<small>foo\n''bar</small>baz''"
+output: [TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), Text(text="foo\n"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="small"), TagCloseClose(), Text(text="baz"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   italics_start_in_external_link
+label:  italics that start in an external link and end after it
+input:  "[http://example.com ''foo] bar''"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://example.com"), ExternalLinkSeparator(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), ExternalLinkClose(), Text(text=" bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   italics_end_in_external_link
+label:  italics that end in an external link inside of them
+input:  "''foo [http://example.com bar'' baz] spam"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo "), ExternalLinkOpen(brackets=True), Text(text="http://example.com"), ExternalLinkSeparator(), Text(text="bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text=" baz"), ExternalLinkClose(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text=" spam")]
+
+---
+
+name:   ticks_in_names
+label:  ticks in the title of a link and in the name of a template or argument are text
+input:  "[[foo''bar''|''baz'']] {{foo''bar}} {{{foo''bar''|''baz''}}}"
+output: [WikilinkOpen(), Text(text="foo''bar''"), WikilinkSeparator(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose(), WikilinkClose(), Text(text=" "), TemplateOpen(), Text(text="foo''bar"), TemplateClose(), Text(text=" "), ArgumentOpen(), Text(text="foo''bar''"), ArgumentSeparator(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose(), ArgumentClose()]
+
+---
+
+name:   ticks_in_function
+label:  ticks in the first argument of a parser function
+input:  "{{#if:''foo|bar}}"
+output: [TemplateOpen(), Text(text="#if:"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TemplateParamSeparator(), Text(text="bar"), TemplateClose()]
+
+---
+
+name:   ticks_in_attribute
+label:  ticks in the attribute of a tag are text
+input:  "<ref name=''foo''>''bar</ref>"
+output: [TagOpenOpen(), Text(text="ref"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="name"), TagAttrEquals(), Text(text="''foo''"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="ref"), TagCloseClose()]
+
+---
+
+name:   ticks_in_tag_in_attribute
+label:  ticks in a tag that is in the attribute of a table
+input:  "{|<b>''foo</b>\n| ''bar\n|}"
+output: [TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagAttrStart(pad_first="", pad_before_eq="", pad_after_eq=""), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="b"), TagCloseClose(), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" "), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
+name:   line_ends_in_tag_before_ref
+label:  a line that ends in a tag, and other ticks before the next line ends
+input:  "''<b>\n</b><ref>''foo</ref>'''bar"
+output: [TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="\n"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="ref"), TagCloseClose(), TagOpenOpen(wiki_markup="'''"), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(wiki_markup=""), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   italics_after_end_tag_with_space
+label:  italics in a tag with lines of its own, which has a space in its end tag, and others after it
+input:  "<ref>''foo</ref >bar''baz"
+output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="ref "), TagCloseClose(), Text(text="bar"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="baz"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   dt_dd_colon_in_italics
+label:  a colon in italics does not end the term, unlike the first one after them
+input:  ";''foo:bar''baz:spam:eggs"
+output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo:bar"), TagOpenClose(), Text(text="i"), TagCloseClose(), Text(text="baz"), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="spam:eggs")]
+
+---
+
+name:   dt_dd_colon_in_open_italics
+label:  a colon after ticks without an end does not end the term, but the line does
+input:  ";''foo:bar\n;baz:spam"
+output: [TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="foo:bar"), TagOpenClose(wiki_markup=""), Text(text="i"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup=";"), Text(text="dt"), TagCloseSelfclose(), Text(text="baz"), TagOpenOpen(wiki_markup=":"), Text(text="dd"), TagCloseSelfclose(), Text(text="spam")]
 
 ---
 
