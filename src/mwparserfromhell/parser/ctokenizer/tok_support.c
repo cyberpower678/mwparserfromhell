@@ -417,6 +417,7 @@ Tokenizer_emit_all(Tokenizer *self, PyObject *tokenlist)
             }
             right = PyObject_GetAttrString(token, "text");
             if (!right) {
+                Py_DECREF(left);
                 return -1;
             }
             text = PyUnicode_Concat(left, right);

@@ -609,6 +609,61 @@ def test_out_of_memory():
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+def test_no_leak_out_of_memory():
+    """Regression test: when the C tokenizer runs out of memory, it must free what it
+    has read until then.
+
+    Run in a subprocess because a crash would end the test run.
+    """
+    pytest.importorskip("_testcapi")
+    program = textwrap.dedent(
+        """
+        import sys
+
+        import _testcapi
+        from mwparserfromhell.parser._tokenizer import CTokenizer
+
+        def check(text):
+            tokenizer = CTokenizer()
+            number, tokens = 0, None
+
+            def get_growth():
+                nonlocal tokens
+                blocks = sys.getallocatedblocks()
+                for _ in range(50):
+                    _testcapi.set_nomemory(number, number + 1)
+                    try:
+                        tokens = tokenizer.tokenize(text)
+                    except MemoryError:
+                        pass
+                    finally:
+                        _testcapi.remove_mem_hooks()
+                return sys.getallocatedblocks() - blocks
+
+            while tokens is None:  # Until all allocations have failed
+                # Python keeps some memory to use it again, but not every time
+                assert any(get_growth() < 25 for _ in range(20)), (text, number)
+                number += 1
+
+        check("=a=b=")
+        check("<!--a-->")
+        check("</br>")
+        check("<pre>a</b></pre>")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, (
+        f"exit code: {result.returncode}\nstderr:\n{result.stderr}"
+    )
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 @pytest.mark.skipif(
     not hasattr(signal, "setitimer"), reason="requires a timer that sends a signal"
 )

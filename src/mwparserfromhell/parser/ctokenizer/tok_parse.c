@@ -1354,6 +1354,7 @@ Tokenizer_handle_heading_end(Tokenizer *self)
     }
     heading = malloc(sizeof(HeadingData));
     if (!heading) {
+        Py_DECREF(stack);
         PyErr_NoMemory();
         return NULL;
     }
@@ -1645,6 +1646,7 @@ Tokenizer_parse_comment(Tokenizer *self)
                 return -1;
             }
             if (Tokenizer_emit_all(self, comment)) {
+                Py_DECREF(comment);
                 return -1;
             }
             Py_DECREF(comment);
@@ -2047,16 +2049,20 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
                 if (this == '>') {
                     buf_tmp = Textbuffer_render(buffer);
                     if (!buf_tmp) {
+                        Textbuffer_dealloc(buffer);
                         return NULL;
                     }
                     end_tag = strip_tag_name(buf_tmp, 0);
                     Py_DECREF(buf_tmp);
                     if (!end_tag) {
+                        Textbuffer_dealloc(buffer);
                         return NULL;
                     }
                     start_tag =
                         strip_tag_name(PyList_GET_ITEM(self->topstack->stack, 1), 1);
                     if (!start_tag) {
+                        Py_DECREF(end_tag);
+                        Textbuffer_dealloc(buffer);
                         return NULL;
                     }
                     cmp = PyUnicode_Compare(start_tag, end_tag);
@@ -2066,6 +2072,7 @@ Tokenizer_handle_blacklisted_tag(Tokenizer *self)
                         goto no_matching_end;
                     }
                     if (Tokenizer_emit(self, TagOpenClose)) {
+                        Textbuffer_dealloc(buffer);
                         return NULL;
                     }
                     if (Tokenizer_emit_textbuffer(self, buffer)) {
@@ -2494,6 +2501,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     }
     // Set invalid=True flag of TagOpenOpen
     if (PyObject_SetAttrString(PyList_GET_ITEM(tag, 0), "invalid", Py_True)) {
+        Py_DECREF(tag);
         return -1;
     }
     if (Tokenizer_emit_all(self, tag)) {
