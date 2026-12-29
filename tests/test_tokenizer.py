@@ -141,6 +141,23 @@ def test_roundtrip(test_case: _TestCase):
     assert test_case.input == actual
 
 
+@pytest.mark.parametrize(
+    "tokenizer",
+    [tok for tok in [CTokenizer, PyTokenizer] if tok is not None],
+    ids=lambda t: "CTokenizer" if t.USES_C else "PyTokenizer",
+)
+def test_url_ends_at_entity(tokenizer):
+    """a URL without brackets ends at an escaped angle bracket or space in any form"""
+    url = tokens.Text(text="http://example.com/")
+    names = "lt gt nbsp #60 #62 #160 #060 #x3c #x3C #x3e #x3E #xa0 #xA0 #x0a0"
+    for name in names.split():
+        result = tokenizer().tokenize(f"http://example.com/&{name};a")
+        assert [url, tokens.ExternalLinkClose()] == result[1:3], name
+    for name in ("amp", "quot", "#6", "#61", "#600", "#x3", "#x3d", "#xa", "#xa00"):
+        result = tokenizer().tokenize(f"http://example.com/&{name};a")
+        assert tokens.ExternalLinkClose() == result[-1], name
+
+
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
 def test_c_tokenizer_uses_c():
     """make sure the C tokenizer identifies as using a C extension"""
