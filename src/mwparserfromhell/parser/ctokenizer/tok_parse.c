@@ -669,15 +669,65 @@ Tokenizer_handle_free_link_text(Tokenizer *self,
 }
 
 /*
+    Return whether an ASCII string is this far after the head.
+*/
+static int
+Tokenizer_is_followed_by(Tokenizer *self, Py_ssize_t delta, const char *string)
+{
+    for (; *string; string++, delta++) {
+        if (Tokenizer_read(self, delta) != (Py_UCS4) *string) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+    Return whether an entity that ends a URI is at the head. This is one for an angle
+    bracket. Without brackets around the link, it can also be one for a non-breaking
+    space, and all of them can be numbers.
+*/
+static int
+Tokenizer_is_uri_entity(Tokenizer *self, int brackets)
+{
+#define FOLLOWS(string) Tokenizer_is_followed_by(self, delta, string)
+
+    Py_ssize_t delta = 1;
+    int hexadecimal;
+
+    if (FOLLOWS("lt;") || FOLLOWS("gt;")) {
+        return 1;
+    }
+    if (brackets || Tokenizer_read(self, 1) != '#') {
+        return !brackets && FOLLOWS("nbsp;");
+    }
+    hexadecimal = Tokenizer_read(self, 2) == 'x';
+    delta += 1 + hexadecimal;
+    while (Tokenizer_read(self, delta) == '0') {
+        delta++;
+    }
+    if (hexadecimal) {
+        return FOLLOWS("3c;") || FOLLOWS("3C;") || FOLLOWS("3e;") || FOLLOWS("3E;") ||
+               FOLLOWS("a0;") || FOLLOWS("A0;");
+    }
+    return FOLLOWS("60;") || FOLLOWS("62;") || FOLLOWS("160;");
+
+#undef FOLLOWS
+}
+
+/*
     Return whether the current head is the end of a URI.
 */
 static int
-Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next)
+Tokenizer_is_uri_end(Tokenizer *self, Py_UCS4 this, Py_UCS4 next, int brackets)
 {
     // Built from Tokenizer_parse()'s end sentinels:
     Py_UCS4 after = Tokenizer_read(self, 2);
     uint64_t ctx = self->topstack->context;
 
+    if (this == '&') {
+        return Tokenizer_is_uri_entity(self, brackets);
+    }
     return (!this || this == '\n' || this == '[' || this == ']' || this == '<' ||
             this == '>' || this == '"' || this == ' ' ||
             (this == '\'' && next == '\'') || (this == '|' && ctx & LC_TEMPLATE) ||
@@ -693,7 +743,7 @@ static PyObject *
 Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *extra)
 {
     Py_UCS4 this, next;
-    int parens = 0;
+    int parens = 0, is_end;
 
     if (brackets ? Tokenizer_parse_bracketed_uri_scheme(self)
                  : Tokenizer_parse_free_uri_scheme(self)) {
@@ -712,7 +762,8 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
     while (1) {
         this = Tokenizer_read(self, 0);
         next = Tokenizer_read(self, 1);
-        if (this == '&') {
+        is_end = Tokenizer_is_uri_end(self, this, next, brackets);
+        if (this == '&' && !is_end) {
             PUSH_TAIL_BUFFER(extra, NULL);
             if (Tokenizer_parse_entity(self)) {
                 return NULL;
@@ -735,7 +786,7 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
             if (this == ']') {
                 return Tokenizer_pop(self);
             }
-            if (Tokenizer_is_uri_end(self, this, next)) {
+            if (is_end) {
                 if (this == ' ') {
                     if (Tokenizer_emit(self, ExternalLinkSeparator)) {
                         return NULL;
@@ -759,7 +810,7 @@ Tokenizer_really_parse_external_link(Tokenizer *self, int brackets, Textbuffer *
                 return NULL;
             }
         } else {
-            if (Tokenizer_is_uri_end(self, this, next)) {
+            if (is_end) {
                 if (this == ' ') {
                     if (Textbuffer_write(extra, this)) {
                         return NULL;

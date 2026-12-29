@@ -105,6 +105,10 @@ class Tokenizer:
     URISCHEME = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-"
     MAX_DEPTH = 100
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
+    # These end a URL. In brackets, only the first two of them do:
+    uri_entity = re.compile(
+        r"&(?:([lg]t)|nbsp|#x0*(?:3[CEce]|[Aa]0)|#0*(?:6[02]|160));"
+    )
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
 
     def __init__(self):
@@ -493,8 +497,13 @@ class Tokenizer:
         self._emit_text(this)
         return punct, tail
 
-    def _is_uri_end(self, this, nxt):
+    def _is_uri_end(self, this, nxt, brackets):
         """Return whether the current head is the end of a URI."""
+        if this == "&":
+            match = self.uri_entity.match(
+                "".join(self._text[self._head : self._head + 4])
+            )
+            return match is not None and (match[1] is not None or not brackets)
         # Built from _parse()'s end sentinels:
         after, ctx = self._read(2), self._context
         return (
@@ -522,7 +531,8 @@ class Tokenizer:
         tail = ""
         while True:
             this, nxt = self._read(), self._read(1)
-            if this == "&":
+            is_end = self._is_uri_end(this, nxt, brackets)
+            if this == "&" and not is_end:
                 if tail:
                     self._emit_text(tail)
                     tail = ""
@@ -542,7 +552,7 @@ class Tokenizer:
                     self._fail_route()
                 if this == "]":
                     return self._pop(), None
-                if self._is_uri_end(this, nxt):
+                if is_end:
                     if " " in this:
                         before, after = this.split(" ", 1)
                         self._emit_text(before)
@@ -559,7 +569,7 @@ class Tokenizer:
                     return self._parse(push=False), None
                 self._emit_text(this)
             else:
-                if self._is_uri_end(this, nxt):
+                if is_end:
                     if this is not END and " " in this:
                         before, after = this.split(" ", 1)
                         if before:

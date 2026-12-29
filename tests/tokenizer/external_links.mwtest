@@ -195,8 +195,8 @@ output: [ExternalLinkOpen(brackets=False), Text(text="http://example.com"), Exte
 
 name:   html_entity_in_url
 label:  a HTML entity parsed correctly inside a free link
-input:  "http://exa&nbsp;mple.com/"
-output: [ExternalLinkOpen(brackets=False), Text(text="http://exa"), HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd(), Text(text="mple.com/"), ExternalLinkClose()]
+input:  "http://exa&ndash;mple.com/"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://exa"), HTMLEntityStart(), Text(text="ndash"), HTMLEntityEnd(), Text(text="mple.com/"), ExternalLinkClose()]
 
 ---
 
@@ -589,3 +589,38 @@ name:   bracket_scheme_case
 label:  an external link with uppercase letters in the URL scheme
 input:  "[HtTp://example.com/]"
 output: [ExternalLinkOpen(brackets=True), Text(text="HtTp://example.com/"), ExternalLinkClose()]
+
+---
+
+name:   free_ends_at_escaped_angle
+label:  a free link ends at an escaped angle bracket
+input:  "http://example.com/&lt;foo&gt;"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://example.com/"), ExternalLinkClose(), HTMLEntityStart(), Text(text="lt"), HTMLEntityEnd(), Text(text="foo"), HTMLEntityStart(), Text(text="gt"), HTMLEntityEnd()]
+
+---
+
+name:   free_ends_at_nbsp
+label:  a free link ends at an entity for a non-breaking space, in any form, and before the full stop
+input:  "http://example.com/.&nbsp;foo http://example.com/&#0160;bar http://example.com/&#x0A0;"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://example.com/"), ExternalLinkClose(), Text(text="."), HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd(), Text(text="foo "), ExternalLinkOpen(brackets=False), Text(text="http://example.com/"), ExternalLinkClose(), HTMLEntityStart(), HTMLEntityNumeric(), Text(text="0160"), HTMLEntityEnd(), Text(text="bar "), ExternalLinkOpen(brackets=False), Text(text="http://example.com/"), ExternalLinkClose(), HTMLEntityStart(), HTMLEntityNumeric(), HTMLEntityHex(char="x"), Text(text="0A0"), HTMLEntityEnd()]
+
+---
+
+name:   free_with_other_entities
+label:  a free link does not end at other entities, or without the semicolon
+input:  "http://example.com/&amp;a&#x3d;b&ltc"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://example.com/"), HTMLEntityStart(), Text(text="amp"), HTMLEntityEnd(), Text(text="a"), HTMLEntityStart(), HTMLEntityNumeric(), HTMLEntityHex(char="x"), Text(text="3d"), HTMLEntityEnd(), Text(text="b&ltc"), ExternalLinkClose()]
+
+---
+
+name:   brackets_end_at_escaped_angle
+label:  the title of a link in brackets starts at an escaped angle bracket
+input:  "[http://example.com/&gt;foo bar]"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://example.com/"), ExternalLinkSeparator(suppress_space=True), HTMLEntityStart(), Text(text="gt"), HTMLEntityEnd(), Text(text="foo bar"), ExternalLinkClose()]
+
+---
+
+name:   brackets_with_nbsp
+label:  a non-breaking space as an entity is a part of the URL in brackets
+input:  "[http://example.com/&nbsp;foo&#60;bar baz]"
+output: [ExternalLinkOpen(brackets=True), Text(text="http://example.com/"), HTMLEntityStart(), Text(text="nbsp"), HTMLEntityEnd(), Text(text="foo"), HTMLEntityStart(), HTMLEntityNumeric(), Text(text="60"), HTMLEntityEnd(), Text(text="bar"), ExternalLinkSeparator(), Text(text="baz"), ExternalLinkClose()]
