@@ -15,17 +15,19 @@ Existing code can notice some of these changes:
   Its ``closing_wiki_markup`` is ``None``, and it can be empty.
 - HTML tags like ``<b>`` are read with the rules of MediaWiki too, after everything
   else. Without an end tag, they are ``Tag`` nodes that go on to the end of what they
-  are in, or to the next heading. ``implicit`` is ``True`` for these, which now also
-  matters for a tag with contents. To remove such a tag is to remove all of that, and
-  filters with ``recursive=False`` do not find what is in it. An end tag without a
-  start tag is a ``Tag`` with ``invalid`` set. ``strip_code()`` leaves out these tags,
-  but not what is in them.
+  are in. ``implicit`` is ``True`` for these, which now also matters for a tag with
+  contents. To remove such a tag is to remove all of that, and filters with
+  ``recursive=False`` do not find what is in it. An end tag without a start tag is a
+  ``Tag`` with ``invalid`` set. ``strip_code()`` leaves out these tags, but not what is
+  in them.
 - Tags around a large part of a page are found more often, even if something in them is
   broken. ``get_sections()`` does not find the headings in them.
 - A pipe or an equals sign in italics, bold, or such a tag separates parameters, so
   ``{{foo|<b>a|b</b>}}`` has two of them.
-- Italics, bold, and tags like ``<b>`` that overlap with something are split. The parts
-  after the first one have the new attribute ``continued``, and no start in the text.
+- Italics, bold, and tags like ``<b>`` that overlap with something are split. So are
+  tags without an end tag before a heading, which go on in its title and after it, so
+  that ``get_sections()`` finds all sections. The parts after the first one have the new
+  attribute ``continued``, and no start in the text.
 - A line like ``== foo ==`` in the value of a template parameter is a ``Heading``.
 - A comment without an end is a ``Comment`` that holds the rest of the page.
   Nothing in it is found, and to remove it is to remove all of that.

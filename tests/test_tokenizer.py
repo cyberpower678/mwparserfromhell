@@ -302,6 +302,14 @@ def test_start_in_tag(tokenizer):
 
 
 @_both_tokenizers
+def test_start_in_link(tokenizer):
+    """the result is the same if parsing starts in the title of a link"""
+    for text in ("a|b", "a|<b>b</b> c", "a|<b>b", "a|b</b>", "a|<div><b>b"):
+        result = tokenizer().tokenize(text + "]]", contexts.WIKILINK_TITLE)
+        assert tokenizer().tokenize(f"[[{text}]]")[1:-1] == result
+
+
+@_both_tokenizers
 def test_many_open_braces(monkeypatch, tokenizer):
     """braces that would be nested too deeply are not tried again and again"""
     count = 0

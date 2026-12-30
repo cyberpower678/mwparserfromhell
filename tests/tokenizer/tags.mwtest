@@ -951,9 +951,30 @@ output: [TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding
 ---
 
 name:   open_before_heading
-label:  a tag without an end ends in front of a heading
+label:  a tag without an end goes on in the title of a heading, and after its line
 input:  "<div>foo\n==bar==\nbaz"
-output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), Text(text="bar"), HeadingEnd(), Text(text="\nbaz")]
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), TagOpenOpen(continued=True), Text(text="div"), TagCloseOpen(), Text(text="bar"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), HeadingEnd(), Text(text="\n"), TagOpenOpen(continued=True), Text(text="div"), TagCloseOpen(), Text(text="baz"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose()]
+
+---
+
+name:   open_before_headings
+label:  nothing is between two headings, and the second one has a list after it
+input:  "<b>foo\n==bar== \n===baz===\n*spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), HeadingEnd(), Text(text=" \n"), HeadingStart(level=3), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), HeadingEnd(), Text(text="\n"), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text="spam"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   open_in_heading
+label:  formatting that starts in the title of a heading goes on after it, but others do not
+input:  "==<b><div>foo==\nbar</b>"
+output: [HeadingStart(level=2), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), HeadingEnd(), Text(text="\n"), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   close_in_heading
+label:  a tag goes on in the title of a heading if its close tag is in there
+input:  "<div>foo\n==bar</div> baz==\nspam"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), TagOpenOpen(continued=True), Text(text="div"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="div"), TagCloseClose(), Text(text=" baz"), HeadingEnd(), Text(text="\nspam")]
 
 ---
 
@@ -1014,16 +1035,23 @@ output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TagOpenOpen
 ---
 
 name:   close_in_link
-label:  a close tag in a link ends the tag around it after the link
+label:  a tag goes on in a link if its close tag is in there
 input:  "<b>foo[[bar|baz</b>]]spam"
-output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True), WikilinkClose(), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), Text(text="spam")]
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose(), WikilinkClose(), Text(text="spam")]
 
 ---
 
 name:   close_after_link
-label:  a tag that starts in a link ends with it
+label:  formatting that starts in a link goes on after it
 input:  "[[foo|<b>bar]]baz</b>"
-output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), WikilinkClose(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), WikilinkClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   crossing_in_external_link
+label:  a tag ends in the title of an external link, and another one starts there
+input:  "<b>foo [http://a.example <i>bar</b> baz] spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo "), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), ExternalLinkOpen(brackets=True), Text(text="http://a.example"), ExternalLinkSeparator(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), TagOpenOpen(), Text(text="i"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="i"), TagCloseOpen(), Text(text=" baz"), TagOpenClose(implicit=True), Text(text="i"), TagCloseClose(), ExternalLinkClose(), TagOpenOpen(continued=True), Text(text="i"), TagCloseOpen(), Text(text=" spam"), TagOpenClose(implicit=True), Text(text="i"), TagCloseClose()]
 
 ---
 
@@ -1105,9 +1133,9 @@ output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="f
 ---
 
 name:   crossing_over_heading
-label:  formatting goes on after a heading if it has an end tag, and the block around it does not
+label:  all open tags go on after a heading, one of them up to its close tag
 input:  "<div>foo<b>bar\n==baz==\nspam</b>"
-output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="\n"), HeadingStart(level=2), Text(text="baz"), HeadingEnd(), Text(text="\nspam"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), TagOpenOpen(continued=True), Text(text="div"), TagCloseOpen(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), HeadingEnd(), Text(text="\n"), TagOpenOpen(continued=True), Text(text="div"), TagCloseOpen(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="spam"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose()]
 
 ---
 

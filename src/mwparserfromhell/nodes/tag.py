@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from ..definitions import is_paired_html, is_visible
 from ..utils import parse_anything
 from ._base import Node
+from .comment import Comment
 from .extras import Attribute
 
 if TYPE_CHECKING:
@@ -36,6 +37,10 @@ __all__ = ["Tag"]
 
 # How italics and bold start
 _STYLE_MARKUP = ("''", "'''")
+
+# What starts like one of these is a list item, a horizontal rule, or a table, which has
+# to be at the start of a line
+_LINE_MARKUP = ("*", "#", ":", ";", "-", "{")
 
 # How cells and captions of tables start. A pipe follows after their attributes
 _CELL_MARKUP = ("|", "||", "!", "!!", "|+")
@@ -48,8 +53,8 @@ _ESCAPED_PIPE = re.compile(r"[^\n|{}\[\]<]*\{\{!\}\}")
 class Tag(Node):
     """Represents an HTML-style tag in wikicode, like ``<ref>``.
 
-    HTML tags, italics, and bold can overlap, or have no end. So a node can stand for a
-    part of a tag:
+    HTML tags, italics, and bold can overlap, or have no end, and go on after a heading.
+    So a node can stand for a part of a tag:
 
     ================  ==============================================================
     ``<b>foo</b>``    a whole tag
@@ -262,7 +267,7 @@ class Tag(Node):
         This makes the tag look like a lone close tag. It is technically
         invalid. MediaWiki reads ``</br>`` as ``<br>``. It ignores the end tag of
         another HTML tag that has no start tag, like ``</b>``, unless this ends bold
-        from ``'''``, or a tag around the link it is in.
+        from ``'''``.
         """
         return self._invalid
 
@@ -278,11 +283,13 @@ class Tag(Node):
         possible for tags like ``<br>`` and ``<li>``, and for an end tag without a start
         tag. See :func:`.definitions.is_single`.
 
-        Otherwise, it has no end tag, as in ``<b>foo``. It ends with what it is in, or
-        in front of the next heading, but not after a line end there. If its end tag is
-        in a link, it ends after the link. It can hold a large part of the page, which
-        is lost if the tag is removed. What is put after it is in the tag too. To change
-        that, set this to ``False``, which writes an end tag.
+        Otherwise, it has no end tag, as in ``<b>foo``. It ends with what it is in, but
+        not after a line end there. It can hold a large part of the page, which is lost
+        if the tag is removed. What is put after it is in the tag too. To change that,
+        set this to ``False``, which writes an end tag.
+
+        If the tag goes on after that, or after a heading, there is another node for the
+        next part of it. See :attr:`continued`.
 
         It does not matter for tags with :attr:`wiki_markup`, for which
         :attr:`closing_wiki_markup` says the same.
@@ -364,11 +371,20 @@ class Tag(Node):
         two tags for bold: One with ``bar`` in the italics, and another one with ``baz``
         after them. The first one has no end in the text, and the second one no start.
         Only the first one has the :attr:`attributes`.
+
+        An open tag is split by a heading too, so that :meth:`.get_sections` finds all
+        sections. ``<b>foo\\n== bar ==\\nbaz`` has a tag for bold in front of the
+        heading, one in its title, and one after it.
+
+        Setting this to ``False`` writes a start tag. A line end follows if there is a
+        list or a table next, which has to be at the start of a line.
         """
         return self._continued
 
     @continued.setter
     def continued(self, value: bool) -> None:
+        if self._continued and not value and _starts_line(self.contents):
+            self.contents.insert(0, "\n")
         self._continued = bool(value)
 
     def has(self, name: str | Attribute | Wikicode) -> bool:
@@ -438,6 +454,15 @@ class Tag(Node):
             raise ValueError(name)
         for attr in attrs:
             self.attributes.remove(attr)
+
+
+def _starts_line(code: Wikicode) -> bool:
+    """Return whether *code* starts with a list or anything else that starts a line."""
+    for node in code.nodes:
+        if not isinstance(node, Comment):
+            markup = node.wiki_markup if isinstance(node, Tag) else None
+            return markup is not None and markup.startswith(_LINE_MARKUP)
+    return False
 
 
 def is_transparent(node: Node) -> TypeGuard[Tag]:

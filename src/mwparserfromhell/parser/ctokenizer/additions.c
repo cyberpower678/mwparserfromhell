@@ -48,8 +48,9 @@ add_item(Array *array, size_t size)
 
 /*
     Add a place before the token at an index, or after so many characters of its text.
-    It must not be in front of the last one. Return its number, or -1 if there was an
-    error.
+    Return its number, or -1 if there was an error. If it is in front of the last one,
+    this is that of the last one. The line end after a heading can be the one before the
+    next, for example.
 */
 Py_ssize_t
 add_place(Additions *self, Py_ssize_t index, Py_ssize_t offset)
@@ -57,7 +58,8 @@ add_place(Additions *self, Py_ssize_t index, Py_ssize_t offset)
     Py_ssize_t last = self->places.count - 1;
     Place *place = self->places.items;
 
-    if (last >= 0 && place[last].index == index && place[last].offset == offset) {
+    if (last >= 0 && (place[last].index > index ||
+                      (place[last].index == index && place[last].offset >= offset))) {
         return last;
     }
     place = add_item(&self->places, sizeof(Place));

@@ -195,21 +195,22 @@ the source code only. This has several implications:
   some of them, depending on whether the page is shown or transcluded.
 
 * HTML tags are read with the rules of MediaWiki, which are those of HTML. If the end
-  tag is missing, a tag like ``<b>`` goes on to the end of what it is in, such as the
-  text, a template parameter, a table cell, or another tag. ``<span>`` also ends with
-  its paragraph, for example. On the wiki, formatting can go on even after that. Here,
-  a tag ends in front of the next heading at the latest, so that ``get_sections()``
-  finds all sections. An end tag without a start tag is a ``Tag`` without contents. But
-  a table without a ``|}`` is plain text.
+  tag is missing, formatting like ``<b>`` goes on to the end of the text, the template
+  parameter, or the table cell it is in. Other tags also end with the tag or link they
+  are in, and tags like ``<span>`` with their paragraph. A heading does not end an open
+  ``<b>`` or ``<div>``, but it splits them, so that ``get_sections()`` finds all
+  sections: One tag ends in front of the heading, one is in its title, and one starts
+  after it. An end tag without a start tag is a ``Tag`` without contents. But a table
+  without a ``|}`` is plain text.
 
 * When different syntax elements cross over each other, as in
   ``<b>foo<i>bar</b>baz</i>``, this cannot be represented by an ordinary syntax tree.
   Instead, formatting is split, like in the HTML of MediaWiki. So there are two tags for
   italics here: one with ``bar`` in the bold one, and another one with ``baz`` after it.
-  The first one has no end in the text, and the second one no start. An end tag in a
-  link, as in ``<b>[[Hello|Hello</b>, world!]]``, ends the tag after the link. With
-  templates and links that cross over each other, as in ``{{foo|[[bar}}]]``, only one of
-  them is parsed, and the other one is plain text.
+  The first one has no end in the text, and the second one no start. If the end tag is
+  in a link, as in ``<b>[[Hello|Hello</b>, world!]]``, the second one is in there too.
+  With templates and links that cross over each other, as in ``{{foo|[[bar}}]]``, only
+  one of them is parsed, and the other one is plain text.
 
   A future version of mwparserfromhell may include multiple parsing modes to
   get around this restriction more sensibly.

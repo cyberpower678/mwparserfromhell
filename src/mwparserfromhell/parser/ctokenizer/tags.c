@@ -34,9 +34,10 @@ SOFTWARE.
     are read, these are put into the list of tokens.
 */
 
-/* So much formatting can start again at one place. A page could get very long
-   otherwise. */
+/* So many tags can go on at one place, and at all places together. A page with a lot of
+   headings could get very long otherwise. */
 #define MAX_SPLIT 5
+#define MAX_PARTS 10000
 
 /* So many open tags are looked at to find the start of another one. A page with a lot
    of tags without an end tag could take very long otherwise. */
@@ -55,14 +56,28 @@ SOFTWARE.
 #define NOT_FORMATTING   (INLINE_TAGS | ALL_BLOCKS)
 #define ALL_TAGS         (FORMATTING | NOT_FORMATTING)
 
+/* Tags in the text of a link or heading can belong to others outside of it. So these
+   are handled like tags here, and have names like them. */
+#define LINK    HTML_END
+#define HEADING (HTML_END + 1)
+#define TEXTS   (SET(LINK) | SET(HEADING))
+
 /* What ends in one of these ends with it, and an end tag has no effect outside of it */
 #define BORDERS (SET(HTML_CAPTION) | SET(HTML_TABLE) | SET(HTML_TD) | SET(HTML_TH))
+
+/* If an item is in one of these, it does not end the item around that */
+#define AROUND_ITEMS ((ALL_BLOCKS | SET(HEADING)) & ~SET(HTML_DIV))
 
 /* Nothing in a table can be around these */
 #define TABLE_PARTS (SET(HTML_CAPTION) | SET(HTML_TD) | SET(HTML_TH) | SET(HTML_TR))
 
 /* These end with their paragraph */
 #define IN_PARAGRAPH (INLINE_TAGS | SET(HTML_P))
+
+/* These end in front of a heading. Others go on after it. */
+#define BEFORE_HEADING                                                                 \
+    (IN_PARAGRAPH | SET(HTML_H1) | SET(HTML_H2) | SET(HTML_H3) | SET(HTML_H4) |        \
+     SET(HTML_H5) | SET(HTML_H6))
 
 /* Structs */
 
@@ -73,46 +88,48 @@ typedef enum {
 } TagKind;
 
 /*
-    A start tag, and where what it starts ends, or an end tag, or a stop.
+    A start tag, and where what it starts ends, or an end tag, or a stop. The start and
+    the end of a link or heading are handled like tags.
 
     The number of a tag is its index in the list of its scope. What ends a start tag
     comes after it, so it never has the number 0. This stands for none.
 */
 typedef struct Tag {
     TagKind kind;
-    int name;          /* what is_paired_html() returned */
-    Py_ssize_t before; /* the number of the place before it, or of the one after the
-                          link that it is in */
+    int name;          /* what is_paired_html() returned, or LINK or HEADING */
+    Py_ssize_t before; /* the number of the place before it */
     Py_ssize_t after;  /* the number of the place after it */
 
     /* Start tags */
-    int is_open;      /* whether the current token is in it */
     PyObject *text;   /* its name as it is in the text, which belongs to its token */
     Py_ssize_t since; /* if it is formatting, the number of its last start */
     Py_ssize_t end;   /* the number of its end tag, if there is one */
     Py_ssize_t until; /* the number of the tag that ends it if there is none */
 
     /* End tags */
-    int is_in_link;
     struct Tag *start; /* the start tag that it belongs to, if there is one */
 
     /* Stops */
-    uint64_t ended;       /* the names of the tags that end there */
-    Py_ssize_t first_tag; /* the number of the first one that can */
+    uint64_t ended; /* the names of the tags that end there */
+
+    /* The index of another one in the list for all scopes: for a stop, the first tag
+       that can end there, and for the end of a link or heading, its start */
+    Py_ssize_t other;
 } Tag;
 
 /* Where a paragraph and a list item like "* foo" end */
 typedef enum { NO_END, PARAGRAPH_END, ITEM_END } ParagraphEnd;
 
 /*
-    The tags in a parameter, a link, a cell, or whatever else ends where it ends.
+    The tags in a parameter, a cell, or whatever else ends where it ends.
 
-    There are also stops in it, if they are after a tag that could end there.
+    There are also stops among them, if they are after a tag that could end there, and
+    links and headings, if a tag could go on in them or after them.
 */
 typedef struct {
     Py_ssize_t start; /* the index of its first tag in the list for all scopes */
     int deepest;      /* how deep other things are nested in here */
-    Py_ssize_t item;  /* in a list item, the number of the first tag that is in it, or
+    Py_ssize_t item;  /* in a list item, the index of the first tag that is in it, or
                          -1 */
     ParagraphEnd paragraph_end; /* that of the paragraph or item, if a tag ends there */
 } Scope;
@@ -131,6 +148,7 @@ typedef struct {
     Array scopes; /* what the current token is in */
     Array tags;   /* those of all these scopes, one after the other */
     Array starts; /* the start tags that are being read */
+    int parts;    /* how often a tag goes on after it was split */
 
     /* What an end tag can belong to, for the TagWriter of the scope that ends */
     Array opened;     /* all that is open, but no formatting */
@@ -150,13 +168,15 @@ typedef struct {
     int deepest;     /* how deep the tags are nested in each other */
     Py_ssize_t head; /* the number of the place after the last tag */
 
-    /* What the current token is in, and formatting that has not reached its end, which
-       is in there too or waits to start again. Together, there are never more of these
-       than there is room for, see write_start(). */
+    /* What the current token is in, and what was split and goes on where something
+       follows. Links and headings are among the first. Only write_start() adds a tag,
+       and only if there is room for it besides these. Others are moved from one list to
+       the other, or removed. There is less room than MAX_DEPTH, and one less for each
+       link or heading that they can be in, so neither list can get longer than that. */
     int node_count;
-    int going_on_count;
+    int waiting_count;
     Tag *nodes[MAX_DEPTH];
-    Tag *going_on[MAX_DEPTH];
+    Tag *waiting[MAX_DEPTH];
 } TagWriter;
 
 /* Names */
@@ -204,11 +224,11 @@ get_ended(int name, uint64_t *protected)
         *protected = BORDERS & ~SET(HTML_TABLE);
         return SET(HTML_P) | SET(HTML_TABLE);
     case HTML_LI:
-        *protected = ALL_BLOCKS & ~SET(HTML_DIV);
+        *protected = AROUND_ITEMS;
         return SET(HTML_LI) | SET(HTML_P);
     case HTML_DD:
     case HTML_DT:
-        *protected = ALL_BLOCKS & ~SET(HTML_DIV);
+        *protected = AROUND_ITEMS;
         return SET(HTML_DD) | SET(HTML_DT) | SET(HTML_P);
     case HTML_TD:
     case HTML_TH:
@@ -238,7 +258,7 @@ get_protecting(int name)
     case HTML_TABLE:
         return 0;
     default:
-        return IS_IN(name, INLINE_TAGS) ? ALL_BLOCKS : BORDERS;
+        return IS_IN(name, INLINE_TAGS) ? ALL_BLOCKS | SET(HEADING) : BORDERS;
     }
 }
 
@@ -320,7 +340,7 @@ close_inline(TagWriter *self, const Tag *start, Py_ssize_t number)
         if (other - self->tags <= start->since) {
             break;
         }
-        if (!IS_IN(other->name, INLINE_TAGS)) {
+        if (!IS_IN(other->name, INLINE_TAGS) && other->name != LINK) {
             return;
         }
         first = level;
@@ -358,6 +378,7 @@ match_start(TagWriter *self, Tag *tag)
     Py_ssize_t first = -1, level;
     int name;
 
+    tag->since = tag - self->tags;
     if (IS_IN(tag->name, FORMATTING)) {
         return add_opened(formatting, tag);
     }
@@ -379,8 +400,30 @@ match_start(TagWriter *self, Tag *tag)
     if (first >= 0) {
         close_tags(self, first, tag - self->tags);
     }
+    if (tag->name == HEADING) {
+        for (level = formatting->count - 1; level >= get_lowest(formatting); level--) {
+            ((Tag **) formatting->items)[level]->since = tag->since; // It starts again
+        }
+    }
     return add_opened(opened, tag) ||
            (IS_IN(tag->name, BORDERS) && add_opened(formatting, tag));
+}
+
+/*
+    Read the end of a link or heading, and end all that started in it.
+*/
+static void
+match_text_end(TagWriter *self, Tag *tag)
+{
+    const Array *opened = &self->reader->opened;
+    Py_ssize_t level = opened->count;
+
+    tag->start = (Tag *) self->reader->tags.items + tag->other;
+    tag->start->end = tag - self->tags;
+    while (level > 0 && ((Tag **) opened->items)[level - 1] >= tag->start) {
+        level--;
+    }
+    close_tags(self, level, tag->start->end);
 }
 
 /*
@@ -470,23 +513,41 @@ write_selfclose(TagWriter *self, Py_ssize_t index, PyObject *padding)
 }
 
 /*
+    Return whether a tag ends in front of the one with a number.
+*/
+static int
+ends_before(const Tag *tag, Py_ssize_t number)
+{
+    Py_ssize_t end = tag->end ? tag->end : tag->until;
+
+    return end && end < number;
+}
+
+/*
+    Return whether a tag has no end tag and ends at another one, or at a stop.
+*/
+static int
+ends_at(const TagWriter *self, const Tag *tag, const Tag *place)
+{
+    if (tag->end) {
+        return 0;
+    }
+    if (place->kind == STOP) {
+        return IS_IN(tag->name, place->ended) &&
+               tag - (Tag *) self->reader->tags.items >= place->other;
+    }
+    return tag->until == place - self->tags;
+}
+
+/*
     Go on inside of a tag.
 */
 static void
 open_tag(TagWriter *self, Tag *tag)
 {
-    tag->is_open = 1;
+    assert(self->node_count < MAX_DEPTH);
     self->nodes[self->node_count++] = tag;
     self->deepest = Py_MAX(self->deepest, self->node_count);
-}
-
-/*
-    Return whether formatting was split, and does not end before the tag with a number.
-*/
-static int
-is_waiting(const Tag *tag, Py_ssize_t until)
-{
-    return !tag->is_open && (!tag->end || tag->end >= until);
 }
 
 /*
@@ -495,6 +556,7 @@ is_waiting(const Tag *tag, Py_ssize_t until)
 static int
 write_split(TagWriter *self, Tag *tag, Py_ssize_t place)
 {
+    self->reader->parts++;
     if (add_part(self, place, tag, TagOpenOpen, str_continued, TagCloseOpen)) {
         return -1;
     }
@@ -503,33 +565,29 @@ write_split(TagWriter *self, Tag *tag, Py_ssize_t place)
 }
 
 /*
-    Start what was split again, unless it ends before the tag with a number.
+    Start what waits again, unless it ends before the tag with a number.
 */
 static int
 start_again(TagWriter *self, Py_ssize_t place, Py_ssize_t until)
 {
-    int waiting = 0, kept = 0, i;
+    int count = 0, kept = 0, i;
     Tag *tag;
 
-    for (i = 0; i < self->going_on_count; i++) {
-        waiting += is_waiting(self->going_on[i], until);
+    if (self->reader->parts >= MAX_PARTS) {
+        self->waiting_count = 0;
     }
-    if (!waiting) {
-        return 0;
+    for (i = 0; i < self->waiting_count; i++) {
+        count += !ends_before(self->waiting[i], until);
     }
-    for (i = 0; i < self->going_on_count; i++) {
-        tag = self->going_on[i];
-        if (is_waiting(tag, until)) {
-            if (waiting-- > MAX_SPLIT) {
-                continue; // This one ends for good
-            }
-            if (write_split(self, tag, place)) {
-                return -1;
-            }
+    for (i = 0; i < self->waiting_count; i++) {
+        tag = self->waiting[i];
+        if (ends_before(tag, until)) {
+            self->waiting[kept++] = tag;
+        } else if (count-- <= MAX_SPLIT && write_split(self, tag, place)) {
+            return -1;
         }
-        self->going_on[kept++] = tag;
     }
-    self->going_on_count = kept;
+    self->waiting_count = kept;
     return 0;
 }
 
@@ -549,40 +607,24 @@ go_on(TagWriter *self, Py_ssize_t place)
 }
 
 /*
-    End all from this level on at a place, where they have no end tag.
+    End all from this level on at a place where they have no end tag.
 */
 static int
 split(TagWriter *self, int level, Py_ssize_t place)
 {
-    Tag *tag;
+    int count = self->node_count - level;
+    const Tag *tag;
 
+    assert(count + self->waiting_count <= MAX_DEPTH);
+    memmove(self->waiting + count, self->waiting, self->waiting_count * sizeof(Tag *));
+    memcpy(self->waiting, self->nodes + level, count * sizeof(Tag *));
+    self->waiting_count += count;
     while (self->node_count > level) {
         tag = self->nodes[--self->node_count];
-        tag->is_open = 0;
         if (add_part(self, place, tag, TagOpenClose, str_implicit, TagCloseClose)) {
             return -1;
         }
     }
-    return 0;
-}
-
-/*
-    End all from this level on. Only formatting with an end tag goes on later.
-*/
-static int
-leave(TagWriter *self, int level, Py_ssize_t place)
-{
-    int kept = 0, i;
-
-    if (split(self, level, place)) {
-        return -1;
-    }
-    for (i = 0; i < self->going_on_count; i++) {
-        if (self->going_on[i]->is_open || self->going_on[i]->end) {
-            self->going_on[kept++] = self->going_on[i];
-        }
-    }
-    self->going_on_count = kept;
     return 0;
 }
 
@@ -592,25 +634,46 @@ leave(TagWriter *self, int level, Py_ssize_t place)
 static int
 end_others(TagWriter *self, const Tag *tag)
 {
-    Py_ssize_t number = tag - self->tags;
-    int is_stop = tag->kind == STOP, ended = -1, ends_here, level;
-    const Tag *other;
+    int ended = self->node_count, kept = 0, i;
 
-    for (level = self->node_count - 1; level >= 0; level--) {
-        other = self->nodes[level];
-        if (is_stop) {
-            ends_here =
-                IS_IN(other->name, tag->ended) && other - self->tags >= tag->first_tag;
-        } else {
-            ends_here = other->until == number;
-        }
-        if (!other->end && ends_here) {
-            ended = level;
-        } else if (is_stop && !IS_IN(other->name, FORMATTING)) {
+    for (i = self->node_count - 1; i >= 0; i--) {
+        if (ends_at(self, self->nodes[i], tag)) {
+            ended = i;
+        } else if (tag->kind == STOP && !IS_IN(self->nodes[i]->name, FORMATTING)) {
             break; // It is in this one
         }
     }
-    return ended < 0 ? 0 : leave(self, ended, tag->before);
+    if (split(self, ended, tag->before)) {
+        return -1;
+    }
+    for (i = 0; i < self->waiting_count; i++) {
+        if (!ends_at(self, self->waiting[i], tag)) {
+            self->waiting[kept++] = self->waiting[i];
+        }
+    }
+    self->waiting_count = kept;
+    return 0;
+}
+
+/*
+    Return how many tags have a heading in them. Others are split there. These have an
+    end tag after it, or are around a block that has one.
+*/
+static int
+get_heading_level(const TagWriter *self, const Tag *heading)
+{
+    int level = self->node_count, i;
+    const Tag *tag;
+
+    for (i = level - 1; i >= 0; i--) {
+        tag = self->nodes[i];
+        if (!tag->end || tag->end < heading->end) {
+            level = i;
+        } else if (!IS_IN(tag->name, FORMATTING)) {
+            break; // It is in this one
+        }
+    }
+    return level;
 }
 
 /*
@@ -619,37 +682,34 @@ end_others(TagWriter *self, const Tag *tag)
 static int
 write_start(TagWriter *self, Tag *tag)
 {
-    int count = self->node_count, i;
+    int level = 0, failed;
     Py_ssize_t until, index;
     PyObject *token;
 
     self->head = tag->after;
-    for (i = 0; i < self->going_on_count; i++) {
-        count += !self->going_on[i]->is_open;
-    }
-    if (count >= self->room || (!tag->end && IS_IN(tag->name, OPTIONAL_TAGS))) {
+    if (!IS_IN(tag->name, TEXTS) &&
+        (self->node_count + self->waiting_count >= self->room ||
+         (!tag->end && IS_IN(tag->name, OPTIONAL_TAGS)))) {
         index = get_index(self, tag->after) - 1;
         token = PyList_GET_ITEM(self->reader->source, index);
         return write_selfclose(
             self, index, PyDict_GetItemWithError(token, str_padding));
     }
     if (IS_IN(tag->name, FORMATTING)) {
-        if (start_again(self, tag->before, 0)) {
-            return -1;
-        }
-        self->going_on[self->going_on_count++] = tag;
+        failed = start_again(self, tag->before, 0);
+    } else if (tag->name == HEADING) {
+        failed = split(self, get_heading_level(self, tag), tag->before);
     } else {
-        until = tag->until ? tag->until : self->count;
-        // Formatting that ends in this tag cannot be around it
-        for (i = 0; i < self->node_count; i++) {
-            if (self->nodes[i]->end && self->nodes[i]->end < until &&
-                split(self, i, tag->before)) {
-                return -1;
-            }
+        until = tag->end ? tag->end : tag->until ? tag->until : self->count;
+        // What ends in this tag cannot be around it
+        while (level < self->node_count && !ends_before(self->nodes[level], until)) {
+            level++;
         }
-        if (start_again(self, tag->before, until)) {
-            return -1;
-        }
+        failed =
+            split(self, level, tag->before) || start_again(self, tag->before, until);
+    }
+    if (failed) {
+        return -1;
     }
     open_tag(self, tag);
     return 0;
@@ -686,39 +746,33 @@ write_invalid(TagWriter *self, const Tag *tag)
 static int
 write_end(TagWriter *self, const Tag *tag)
 {
-    int is_split = 0, level = 0, kept = 0, i;
-    Tag *start = tag->start;
+    Tag *start = tag->start, **waiting = self->waiting;
+    int i;
 
-    for (i = 0; i < self->going_on_count; i++) {
-        if (self->going_on[i] == start) {
-            is_split = !start->is_open;
-        } else {
-            self->going_on[kept++] = self->going_on[i];
+    self->head = tag->after;
+    for (i = 0; i < self->waiting_count; i++) {
+        if (waiting[i] == start) {
+            // Nothing is left of it, but the end tag has to be in an empty tag
+            self->waiting_count--;
+            memmove(&waiting[i],
+                    &waiting[i + 1],
+                    (self->waiting_count - i) * sizeof(Tag *));
+            if (write_split(self, start, tag->before)) {
+                return -1;
+            }
+            break;
         }
     }
-    self->going_on_count = kept;
-    if (!tag->is_in_link) {
-        self->head = tag->after;
-        // Nothing is left of what was split, but the end tag has to be in an empty tag
-        if (is_split && write_split(self, start, tag->before)) {
-            return -1;
+    for (i = self->node_count - 1; i >= 0; i--) {
+        if (self->nodes[i] == start) {
+            if (split(self, i + 1, tag->before)) {
+                return -1;
+            }
+            self->node_count--;
+            return 0;
         }
     }
-    if (!start || !start->is_open) {
-        return tag->is_in_link ? 0 : write_invalid(self, tag);
-    }
-    while (self->nodes[level] != start) {
-        level++;
-    }
-    if (tag->is_in_link) {
-        return leave(self, level, tag->before);
-    }
-    if (leave(self, level + 1, tag->before)) {
-        return -1;
-    }
-    self->node_count--;
-    start->is_open = 0;
-    return 0;
+    return write_invalid(self, tag);
 }
 
 /*
@@ -737,14 +791,18 @@ write_tags(TagReader *reader, Py_ssize_t start, Py_ssize_t place, int room)
     self.count = end - tags;
     self.room = room;
     self.head = tags->before;
-    self.deepest = self.node_count = self.going_on_count = 0;
+    self.deepest = self.node_count = self.waiting_count = 0;
     reader->opened.count = reader->formatting.count = 0;
     for (tag = tags; tag < end; tag++) {
         if (tag->kind == START_TAG && match_start(&self, tag)) {
             return -1;
         }
         if (tag->kind == END_TAG) {
-            match_end(&self, tag);
+            if (IS_IN(tag->name, TEXTS)) {
+                match_text_end(&self, tag);
+            } else {
+                match_end(&self, tag);
+            }
         }
     }
     for (tag = tags; tag < end; tag++) {
@@ -758,7 +816,7 @@ write_tags(TagReader *reader, Py_ssize_t start, Py_ssize_t place, int room)
             return -1;
         }
     }
-    if (split(&self, 0, place)) {
+    if (go_on(&self, place) || split(&self, 0, place)) {
         return -1;
     }
     return self.deepest;
@@ -839,6 +897,51 @@ add_line_end(TagReader *self, Py_ssize_t index)
 }
 
 /*
+    Add the place after the line end that follows an index, if there is one, and return
+    its number, or -1 if there was an error.
+
+    A start tag there does not get in the way of the heading before it, which can have
+    spaces and comments after it on its line.
+*/
+static Py_ssize_t
+add_line_start(TagReader *self, Py_ssize_t index)
+{
+    Py_ssize_t size = PyList_GET_SIZE(self->source), next, offset, length;
+    PyObject *token, *text;
+    Py_UCS4 this = 0;
+
+    for (next = index; next < size; next++) {
+        token = PyList_GET_ITEM(self->source, next);
+        if (IS_TOKEN(token, CommentStart)) {
+            while (!IS_TOKEN(PyList_GET_ITEM(self->source, next), CommentEnd)) {
+                next++;
+            }
+            continue;
+        }
+        if (!IS_TOKEN(token, Text)) {
+            break;
+        }
+        text = get_text(token);
+        length = PyUnicode_GET_LENGTH(text);
+        for (offset = 0; offset < length; offset++) {
+            this = PyUnicode_READ_CHAR(text, offset);
+            if (this != ' ' && this != '\t') {
+                break;
+            }
+        }
+        if (offset == length) {
+            continue;
+        }
+        if (this != '\n') {
+            break;
+        }
+        return offset + 1 < length ? add_place(&self->additions, next, offset + 1)
+                                   : add_place(&self->additions, next + 1, 0);
+    }
+    return add_place(&self->additions, index, 0);
+}
+
+/*
     Write the tags of the current scope, which ends at an index.
 */
 static int
@@ -905,38 +1008,87 @@ handle_separator(TagReader *self, Py_ssize_t index)
 }
 
 /*
-    Handle the end of a link. A tag around it can have its end tag in there.
+    Go on with a link or heading, whose text starts after an index. This takes the
+    number of the place before it.
 */
 static int
-handle_link_close(TagReader *self, Py_ssize_t index)
+enter_text(TagReader *self, int name, Py_ssize_t place, Py_ssize_t index)
 {
-    Py_ssize_t i = get_scope(self)->start, count = self->tags.count;
-    Tag *tag;
+    Tag *tag = add_tag(self, START_TAG, name, place);
+
+    if (!tag) {
+        return -1;
+    }
+    tag->after = add_place(&self->additions, index + 1, 0);
+    return tag->after < 0 ? -1 : enter_scope(self);
+}
+
+/*
+    Handle the start of a link.
+*/
+static inline int
+handle_link_open(TagReader *self, Py_ssize_t index)
+{
+    return enter_text(self, LINK, add_place(&self->additions, index, 0), index);
+}
+
+/*
+    Handle the start of the text of a link.
+*/
+static int
+handle_link_separator(TagReader *self, Py_ssize_t index)
+{
+    Tag *link;
 
     if (leave_scope(self, index)) {
         return -1;
     }
-    for (; i < count; i++) {
-        // The tags of the link are still there, and get overwritten one by one
-        tag = (Tag *) self->tags.items + i;
-        if (tag->kind == END_TAG && !tag->start) {
-            tag = add_tag(
-                self, END_TAG, tag->name, add_place(&self->additions, index + 1, 0));
-            if (!tag) {
-                return -1;
-            }
-            tag->is_in_link = 1;
+    if (self->scopes.count > 0) { // Parsing can also start in the title of the link
+        link = (Tag *) self->tags.items + self->tags.count - 1;
+        link->after = add_place(&self->additions, index + 1, 0);
+        if (link->after < 0) {
+            return -1;
         }
     }
-    return 0;
+    return enter_scope(self);
+}
+
+/*
+    Handle the end of a link or heading. What it is in has its tags too, so they stay in
+    the list, if there is any that could go on.
+*/
+static int
+handle_text_end(TagReader *self, Py_ssize_t index)
+{
+    const Scope *text = get_scope(self);
+    Py_ssize_t start = text->start - 1;
+    int name = ((Tag *) self->tags.items)[start].name;
+    Scope *scope;
+    Tag *tag;
+
+    self->scopes.count--;
+    scope = get_scope(self);
+    scope->deepest = Py_MAX(scope->deepest, text->deepest + 1);
+    if (self->tags.count == start + 1 && (name == LINK || start == scope->start)) {
+        self->tags.count--;
+        return 0;
+    }
+    tag = add_tag(self, END_TAG, name, add_line_end(self, index));
+    if (!tag) {
+        return -1;
+    }
+    tag->other = start;
+    tag->after = name == LINK ? add_place(&self->additions, index + 1, 0)
+                              : add_line_start(self, index + 1);
+    return tag->after < 0 ? -1 : 0;
 }
 
 /*
     Note that tags end at a place if they have no end tag. This takes their names, and
-    the number of the first one that can.
+    the index of the first one that can.
 */
 static int
-add_stop(TagReader *self, Py_ssize_t place, uint64_t ended, Py_ssize_t first_tag)
+add_stop(TagReader *self, Py_ssize_t place, uint64_t ended, Py_ssize_t first)
 {
     Tag *tag = add_tag(self, STOP, 0, place);
 
@@ -944,7 +1096,7 @@ add_stop(TagReader *self, Py_ssize_t place, uint64_t ended, Py_ssize_t first_tag
         return -1;
     }
     tag->ended = ended;
-    tag->first_tag = first_tag;
+    tag->other = first;
     return 0;
 }
 
@@ -1027,7 +1179,16 @@ handle_text(TagReader *self, PyObject *token, Py_ssize_t index)
 static int
 handle_heading_start(TagReader *self, Py_ssize_t index)
 {
-    return end_all(self, index) || enter_scope(self);
+    Py_ssize_t place = add_line_end(self, index);
+    Scope *scope = get_scope(self);
+
+    if (self->tags.count > scope->start) {
+        if (add_stop(self, place, BEFORE_HEADING, 0)) {
+            return -1;
+        }
+        scope->paragraph_end = NO_END;
+    }
+    return enter_text(self, HEADING, place, index);
 }
 
 /*
@@ -1054,7 +1215,7 @@ handle_tag_open_open(TagReader *self, PyObject *token, Py_ssize_t index)
             return -1;
         }
         if (first == '*' || first == '#' || first == ';' || first == ':') {
-            scope->item = self->tags.count - scope->start;
+            scope->item = self->tags.count;
         }
     }
     start = add_item(&self->starts, sizeof(Start));
@@ -1088,7 +1249,6 @@ handle_tag_close_open(TagReader *self, Py_ssize_t index)
         return -1;
     }
     scope = get_scope(self);
-    tag->since = self->tags.count - 1 - scope->start;
     tag->text = get_text(PyList_GET_ITEM(self->source, start->index + 1));
     tag->after = add_place(&self->additions, index + 1, 0);
     if (tag->after < 0) {
@@ -1145,16 +1305,17 @@ handle_token(TagReader *self, PyObject *token, Py_ssize_t index)
         return handle_text(self, token, index);
     }
     if (type == TemplateParamSeparator || type == TemplateParamEquals ||
-        type == WikilinkSeparator || type == TagAttrStart || type == TagAttrEquals ||
-        type == ExternalLinkSeparator || type == ArgumentSeparator) {
+        type == TagAttrStart || type == TagAttrEquals || type == ArgumentSeparator) {
         return handle_separator(self, index);
     }
-    if (type == WikilinkOpen || type == TemplateOpen || type == ExternalLinkOpen ||
-        type == ArgumentOpen) {
-        return enter_scope(self);
+    if (type == WikilinkOpen || type == ExternalLinkOpen) {
+        return handle_link_open(self, index);
     }
-    if (type == WikilinkClose || type == ExternalLinkClose) {
-        return handle_link_close(self, index);
+    if (type == WikilinkSeparator || type == ExternalLinkSeparator) {
+        return handle_link_separator(self, index);
+    }
+    if (type == WikilinkClose || type == ExternalLinkClose || type == HeadingEnd) {
+        return handle_text_end(self, index);
     }
     if (type == TagOpenOpen) {
         return handle_tag_open_open(self, token, index);
@@ -1168,12 +1329,11 @@ handle_token(TagReader *self, PyObject *token, Py_ssize_t index)
     if (type == TagCloseSelfclose) {
         return handle_tag_close_selfclose(self, index);
     }
-    if (type == TemplateClose || type == HeadingEnd || type == ArgumentClose ||
-        type == CommentEnd) {
-        return leave_scope(self, index);
-    }
-    if (type == CommentStart) {
+    if (type == TemplateOpen || type == ArgumentOpen || type == CommentStart) {
         return enter_scope(self);
+    }
+    if (type == TemplateClose || type == ArgumentClose || type == CommentEnd) {
+        return leave_scope(self, index);
     }
     if (type == HeadingStart) {
         return handle_heading_start(self, index);

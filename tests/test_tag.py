@@ -379,6 +379,36 @@ def test_continued():
     assert "''a'''b''c''' <b>d<div>e</b></div>" == code
 
 
+@pytest.mark.parametrize(
+    "contents, is_line",
+    [
+        ("* b", True),
+        (": b", True),
+        (";b", True),
+        ("----", True),
+        ("{|\n| b\n|}", True),
+        ("<!-- b --><!-- c --># d", True),
+        ("b\n* c", False),
+        ("''b''", False),
+        ("<br>\n* b", False),
+        ("<!-- b -->c", False),
+        ("{{b}}", False),
+    ],
+)
+def test_start_before_line(contents, is_line):
+    """a tag that is no longer continued should not break a list or table in it"""
+    code = parse(f"== <small>a ==\n{contents}")
+    node = code.nodes[-1]
+    assert isinstance(node, Tag)
+    assert node.continued is True
+    assert contents == node.contents
+    node.continued = False
+    line = "\n" if is_line else ""
+    assert f"== <small>a ==\n<small>{line}{contents}" == code
+    node.continued = False
+    assert f"== <small>a ==\n<small>{line}{contents}" == code
+
+
 def test_padding():
     """test getter/setter for the padding attribute"""
     node = Tag(wraptext("ref"), wraptext("foobar"))
