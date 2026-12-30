@@ -278,6 +278,7 @@ class Builder:
         padding = None
         implicit, attrs, contents, closing_tag = False, [], None, None
         wiki_markup, invalid = token.wiki_markup, token.invalid or False
+        continued = token.continued or False
         wiki_style_separator, closing_wiki_markup = None, wiki_markup
         self._push()
         while self._tokens:
@@ -291,6 +292,7 @@ class Builder:
                 self._push()
             elif isinstance(token, tokens.TagOpenClose):
                 closing_wiki_markup = token.wiki_markup
+                implicit = token.implicit or False
                 contents = self._pop()
                 self._push()
             elif isinstance(token, close_tokens):
@@ -317,6 +319,7 @@ class Builder:
                     closing_tag,
                     wiki_style_separator,
                     closing_wiki_markup,
+                    continued,
                 )
             else:
                 self._write(self._handle_token(token))

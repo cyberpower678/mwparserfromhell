@@ -26,8 +26,9 @@ of MediaWiki's source code, or takes them from the folder of a copy:
 
     python scripts/compare_definitions.py [../mediawiki]
 
-A name that is only here can be from an older MediaWiki, like "img". The lists of
-other tags are left out, because most of these come from extensions. So is
+A name that is only here can be from an older MediaWiki, like "img". HTML_TAGS is all
+lists of HTML tags together, because only a specification of HTML says how to sort them.
+The lists of other tags are left out, because most of these come from extensions. So is
 PARSER_FUNCTIONS, because MediaWiki does not say which functions take any text.
 """
 
@@ -41,6 +42,7 @@ from urllib.request import urlopen
 
 LIBRARY = Path(__file__).resolve().parent.parent / "src" / "mwparserfromhell"
 MEDIAWIKI = "https://raw.githubusercontent.com/wikimedia/mediawiki/master"
+HTML_LISTS = ("HTML_FORMATTING", "HTML_INLINE", "HTML_BLOCKS", "HTML_OPTIONAL")
 
 
 def read_python() -> dict[str, set[str]]:
@@ -53,6 +55,7 @@ def read_python() -> dict[str, set[str]]:
         },
         "SINGLE": set(lists["SINGLE"]),
         "SINGLE_ONLY": set(lists["SINGLE_ONLY"]),
+        "HTML_TAGS": {tag for name in HTML_LISTS for tag in lists[name]},
     }
 
 
@@ -69,6 +72,7 @@ def read_c() -> dict[str, set[str]]:
         },
         "SINGLE": lists["SINGLE"],
         "SINGLE_ONLY": lists["SINGLE_ONLY"],
+        "HTML_TAGS": {tag for name in HTML_LISTS for tag in lists[name]},
     }
 
 
@@ -88,11 +92,15 @@ def read_mediawiki(address: str) -> dict[str, set[str]]:
     config = read("includes/MainConfigSchema.php")
     sanitizer = read("includes/Parser/Sanitizer.php")
     single = find(sanitizer, r"\$htmlsingle =")
+    single_only = find(sanitizer, r"\$htmlsingleonly =")
+    pairs = find(sanitizer, r"\$htmlpairsStatic =") | find(sanitizer, r"\$htmlnest =")
     return {
         # "//" alone is only valid in brackets, and both tokenizers know it
         "URI_SCHEMES": find(config, r"const UrlProtocols = \[\s*'default' =>") - {"//"},
         "SINGLE": single | find(sanitizer, r"\$tabletags ="),
-        "SINGLE_ONLY": find(sanitizer, r"\$htmlsingleonly ="),
+        "SINGLE_ONLY": single_only,
+        # The contents of <pre> are no wikicode, so it is in PARSER_BLACKLIST
+        "HTML_TAGS": (single | pairs) - single_only - {"pre"},
     }
 
 

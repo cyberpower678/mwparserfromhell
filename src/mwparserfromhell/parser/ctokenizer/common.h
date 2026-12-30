@@ -85,27 +85,16 @@ typedef struct {
     uint64_t context;
 } StackIdent;
 
-/* A tag like <li>, which is a tag by itself until its end tag follows. */
-struct SingleTag {
-    int kind;                   /* what is_single() returned for its name */
-    int nested;                 /* the nested of the stack before this tag */
-    Py_ssize_t size;            /* the size of the stack after this tag */
-    struct SingleTag *previous; /* the one before it in the same stack */
-};
-typedef struct SingleTag SingleTag;
-
 struct Stack {
     PyObject *stack;
     uint64_t context;
     Textbuffer *textbuffer;
     Py_ssize_t open_braces; /* how many "{{" in this parameter are text, and not closed
                                yet by a "}}", before which it cannot end */
+    int last_tag; /* the number of the last HTML tag, if that is a start tag, -1 if it
+                     is an end tag, and 0 if there is none */
     StackIdent ident;
-    SingleTag *single_tag; /* the last tag like <li> whose end tag may follow, if any */
-    Py_ssize_t term;       /* the size before the last ";" of a description list */
-    int nested;            /* how deep other stacks and tags like <li> with an end tag
-                              were nested in this one after single_tag */
-    int deepest;           /* the same for all of this stack */
+    int deepest; /* how deep other stacks are nested in this one */
     struct Stack *next;
 };
 typedef struct Stack Stack;
@@ -146,12 +135,16 @@ typedef struct {
     int comment_position;   /* what is before that comment, a LinePosition */
     int global;             /* global context */
     int depth;              /* stack recursion depth */
-    int nested;             /* the deepest of the stack that was popped last */
+    int deepest;            /* that of the stack that was popped last */
     int route_state;        /* whether a BadRoute has been triggered */
     avl_tree *bad_routes;   /* stack idents for routes known to fail */
     int forgot_route;       /* whether there was no memory to add a route to them */
     int skip_style_tags;    /* whether ticks are only text */
+    int has_html_tags;      /* whether pair_tags() can have something to do */
     int has_marks;          /* whether read_styles() can have something to do */
     int busy;               /* whether a tokenize() call is in progress */
     EndTag end_tags[NUM_SEPARATE_TAGS]; /* the last one found for each of these tags */
+    EndTag other_end_tag;               /* the same for the last other tag like <foo> */
+    Py_ssize_t other_name;              /* where its name is in the text */
+    Py_ssize_t other_length;            /* and how long that is */
 } Tokenizer;

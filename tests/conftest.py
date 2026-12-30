@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+import re
+
 from mwparserfromhell.nodes import (
     Argument,
     Comment,
@@ -125,8 +127,10 @@ def _assert_tag_node_equal(expected, actual):
     assert expected.self_closing is actual.self_closing
     assert expected.invalid is actual.invalid
     assert expected.implicit is actual.implicit
+    assert expected.continued is actual.continued
     assert expected.padding == actual.padding
     assert_wikicode_equal(expected.closing_tag, actual.closing_tag)
+    assert expected.closing_wiki_markup == actual.closing_wiki_markup
 
 
 def _assert_template_node_equal(expected, actual):
@@ -163,3 +167,41 @@ def assert_wikicode_equal(expected, actual):
     assert length == len(actual.nodes)
     for i in range(length):
         _assert_node_equal(expected.get(i), actual.get(i))
+
+
+def to_html(code):
+    """Return wikicode as MediaWiki shows it, without links and paragraphs.
+
+    Like in MediaWiki, tags with nothing in them are not there.
+    """
+    result = []
+    for node in code.nodes:
+        if isinstance(node, Tag):
+            contents, name = to_html(node.contents), node.tag.lower()
+            if contents:
+                result.append(f"<{name}>{contents}</{name}>")
+        elif isinstance(node, Wikilink):
+            result.append(to_html(node.title if node.text is None else node.text))
+        elif isinstance(node, (ExternalLink, Heading)):
+            result.append(to_html(node.title))
+        else:
+            assert isinstance(node, (Comment, Text))
+            result.append(str(node) if isinstance(node, Text) else "")
+    return "".join(result)
+
+
+def get_tags_around(html):
+    """Return each character of a text with the names of the tags around it, sorted.
+
+    It looks the same with the tags nested in another way.
+    """
+    result, around = [], []
+    for number, part in enumerate(re.split(r"(</?\w+>)", html)):
+        if number % 2 == 0:  # What is between the tags
+            result += [(char, sorted(around)) for char in part]
+        elif part.startswith("</"):
+            assert around.pop() == part[2:-1]
+        else:
+            around.append(part[1:-1])
+    assert not around
+    return result

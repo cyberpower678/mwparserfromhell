@@ -28,6 +28,8 @@ from typing import ClassVar, Literal, overload
 
 from ..definitions import (
     get_html_tag,
+    is_inclusion,
+    is_paired_html,
     is_parsable,
     is_parser_function,
     is_scheme,
@@ -35,7 +37,7 @@ from ..definitions import (
     is_single,
     is_single_only,
 )
-from . import contexts, styles, tokens
+from . import contexts, styles, tags, tokens
 from .errors import ParserError
 
 __all__ = ["Tokenizer"]
@@ -69,13 +71,9 @@ class _TagOpenData:
 
 
 class _TokenList(list):
-    """The tokens of a stack, and how deep others are nested in them.
+    """The tokens of a stack, and how deep others are nested in them."""
 
-    ``nested`` is about those after the last tag like ``<li>`` whose end tag may follow,
-    and ``deepest`` is about all of them.
-    """
-
-    __slots__ = ("deepest", "nested")
+    __slots__ = ("deepest",)
 
 
 class Sentinel(Enum):
@@ -151,6 +149,7 @@ class Tokenizer:
         self._depth = 0
         self._bad_routes = set()
         self._skip_style_tags = False
+        self._has_html_tags = False
 
     @property
     def _stack(self):
@@ -172,11 +171,11 @@ class Tokenizer:
 
         They belong to the next ``}}``, and nothing before that can end the parameter.
         """
-        return self._stacks[-1][6]
+        return self._stacks[-1][4]
 
     @_open_braces.setter
     def _open_braces(self, value):
-        self._stacks[-1][6] = value
+        self._stacks[-1][4] = value
 
     @property
     def _textbuffer(self):
@@ -188,13 +187,16 @@ class Tokenizer:
         self._stacks[-1][2] = value
 
     @property
-    def _single_tags(self):
-        """Tags like ``<li>`` in the current stack whose end tag may follow.
+    def _last_html_tag(self):
+        """The name of the last start tag of HTML in the current stack.
 
-        For each, this has the name in lowercase, the index of its last token, and how
-        deep other tokens are nested between the tag before it and this one.
+        It is empty if an end tag follows, and None if there are none of both.
         """
-        return self._stacks[-1][4]
+        return self._stacks[-1][5]
+
+    @_last_html_tag.setter
+    def _last_html_tag(self, value):
+        self._stacks[-1][5] = value
 
     @property
     def _stack_ident(self):
@@ -216,8 +218,8 @@ class Tokenizer:
             raise BadRoute()
 
         stack = _TokenList()
-        stack.nested = stack.deepest = 0
-        self._stacks.append([stack, context, [], new_ident, [], 0, 0])
+        stack.deepest = 0
+        self._stacks.append([stack, context, [], new_ident, 0, None])
         self._depth += 1
 
     def _push_textbuffer(self):
@@ -281,21 +283,11 @@ class Tokenizer:
         """Write a series of tokens to the current stack at once."""
         stack = self._stack
         if tokenlist:
-            nested = tokenlist.deepest + 1
-            if nested > stack.nested:
-                stack.nested = nested
-                stack.deepest = max(stack.deepest, nested)
+            stack.deepest = max(stack.deepest, tokenlist.deepest + 1)
             if isinstance(tokenlist[0], tokens.Text):
                 self._emit_text(tokenlist.pop(0).text)
         self._push_textbuffer()
         stack.extend(tokenlist)
-
-    def _note_depth(self, nested):
-        """Note how deep the last tokens of the current stack are nested."""
-        stack = self._stack
-        if nested > stack.nested:
-            stack.nested = nested
-            stack.deepest = max(stack.deepest, nested)
 
     def _emit_text_then_stack(self, text):
         """Pop the current stack, write *text*, and then write the stack."""
@@ -440,7 +432,7 @@ class Tokenizer:
         while braces:
             if braces == 1:
                 return self._emit_text_then_stack("{")
-            nested = self._stack.nested
+            nested = self._stack.deepest
             if nested > 10 and self._depth + nested > self.MAX_DEPTH:
                 # With one more around them, those inside of it would be too deep. Do
                 # not try it where there is room either, which could happen often. A
@@ -455,7 +447,8 @@ class Tokenizer:
                 braces -= self._parse_inner_braces(braces, has_content)
             except BadRoute as route:
                 return self._handle_no_template(braces, route.at_end)
-            self._note_depth(nested + 1)
+            stack = self._stack
+            stack.deepest = max(stack.deepest, nested + 1)
             if braces:
                 has_content = True
                 self._head += 1
@@ -500,7 +493,7 @@ class Tokenizer:
             # A free link ends before their "}}", so they are open in what it is in:
             stack = self._stacks[-2 if around & contexts.EXT_LINK_URI else -1]
             stack[1] &= ~contexts.FAIL_ON_LBRACE
-            stack[6] += braces // 2
+            stack[4] += braces // 2
 
     def _handle_template_param(self):
         """Handle a template parameter at the head of the string."""
@@ -516,7 +509,7 @@ class Tokenizer:
         else:
             self._emit_all(self._pop())
         self._context |= contexts.TEMPLATE_PARAM_KEY
-        self._single_tags.clear()
+        self._last_html_tag = None
         self._emit(tokens.TemplateParamSeparator())
         self._push(self._context)
 
@@ -544,7 +537,7 @@ class Tokenizer:
         """Handle the separator between an argument's name and default."""
         self._context ^= contexts.ARGUMENT_NAME
         self._context |= contexts.ARGUMENT_DEFAULT
-        self._single_tags.clear()
+        self._last_html_tag = None
         self._emit(tokens.ArgumentSeparator())
 
     def _handle_argument_end(self):
@@ -1077,8 +1070,10 @@ class Tokenizer:
             self._parse_template_or_argument()
         elif text == nxt == "[":
             self._parse_wikilink()
+        elif text == "<" and nxt == "!" and self._read(2) == self._read(3) == "-":
+            self._parse_comment()
         elif text == "<":
-            if nxt != "/" or not self._close_single_tag():
+            if nxt != "/" or not self._handle_html_end_tag():
                 self._parse_tag()
         else:
             self._emit_text(text)
@@ -1124,7 +1119,7 @@ class Tokenizer:
             elif data.context & data.CX_ATTR_NAME:
                 if chunk == "=":
                     data.context = data.CX_ATTR_VALUE | data.CX_NOTE_QUOTE
-                    self._single_tags.clear()
+                    self._last_html_tag = None
                     self._emit(tokens.TagAttrEquals())
                     continue
                 if data.context & data.CX_NOTE_EQUALS:
@@ -1246,14 +1241,11 @@ class Tokenizer:
             self._end_tags[name] = (start, index)
         return index
 
-    def _handle_separate_tag(self):
+    def _handle_separate_tag(self, end):
         """Handle the body of a tag like ``<ref>``, which is a text of its own.
 
         MediaWiki cuts it out before it looks at what is in there.
         """
-        end = self._find_end_tag(self._stack[1].text.lower())
-        if end >= self._end:
-            self._fail_route()
         outer, self._end = self._end, end
         self._context = 0
         tag = self._parse(push=False)
@@ -1274,53 +1266,61 @@ class Tokenizer:
         self._head -= 1  # Offset displacement done by _handle_tag_close_open
         return self._pop()
 
-    def _close_single_tag(self):
-        """Handle an end tag like ``</li>`` if its start tag is in this stack.
+    def _handle_html_end_tag(self):
+        """Handle an end tag like ``</b>`` at the head, and return whether there is one.
 
-        Until now, that was a tag by itself. Return whether there was one.
+        What it ends is found out later, when it is known where everything else ends.
         """
-        tags = self._single_tags
-        if not tags:
-            return False
         name, delta = "", 2
         while isinstance(this := self._read(delta), str) and (
             not name or this.isspace()
         ):
             name += this
             delta += 1
-        if this != ">":
+        if this != ">" or not is_paired_html(name.rstrip()):
             return False
-        stack = self._stack
-        nested = stack.nested + 1
-        for number in range(len(tags) - 1, -1, -1)[: self.MAX_DEPTH]:
-            tag, index, nested_before = tags[number]
-            if tag != name.rstrip().lower():
-                nested = max(nested, nested_before + 1)
-            elif self._depth + nested > self.MAX_DEPTH:
-                self._emit_text("<")  # As text, it does not end the tag around it
-                return True
-            else:
-                del tags[number:]  # Those after it are inside of it now
-                stack.nested = max(nested_before, nested)
-                stack.deepest = max(stack.deepest, stack.nested)
-                padding = stack[index].padding
-                stack[index] = tokens.TagCloseOpen(padding=padding)
-                self._emit(tokens.TagOpenClose())
-                self._emit_text(name)
-                self._emit(tokens.TagCloseClose())
-                self._head += delta
-                return True
-        return False
+        if (
+            self._context & contexts.TAG_BODY
+            and self._last_html_tag is None
+            and len(self._stacks) > 1
+            and self._stacks[-2][5] == name.rstrip().lower()
+            and not is_inclusion(self._stack[1].text)
+        ):
+            # In <code><foo></code>, <foo> is text, even if there is a </foo> further on
+            self._fail_route()
+        self._last_html_tag = ""
+        self._has_html_tags = True
+        self._emit(tokens.TagOpenClose())
+        self._emit_text(name)
+        self._emit(tokens.TagCloseClose())
+        self._head += delta
+        return True
 
-    def _is_start_of_optional_tag(self):
-        """Return whether the head is at a tag like ``<li>``, which needs no end tag."""
+    def _is_html_name(self, index):
+        """Return whether the name of an HTML tag is at an index of the text."""
+        # No such name has more than 10 letters, and others can be very long
+        name = self.tag_splitter.split(self._text[index][:11])[0]
+        return is_paired_html(name) or is_single(name)
+
+    def _is_tag_broken(self, index):
+        """Return whether the ``<`` at the head cannot be in the tag that is parsed.
+
+        The name of the tag is at *index*. MediaWiki cuts out comments and the tags of
+        extensions first. After that, an HTML tag with a ``<`` in it is text, also if
+        that is in quotes.
+        """
+        if not self._is_html_name(index):
+            return False
         this = self._read(1)
-        name = self.tag_splitter.split(this)[0] if isinstance(this, str) else ""
-        return is_single(name) and not is_single_only(name)
+        if this == "!":
+            return self._read(2) != "-" or self._read(3) != "-"
+        if isinstance(this, str) and this[0].isalpha():
+            return self._is_html_name(self._head + 1)
+        return True
 
     def _really_parse_tag(self):
         """Actually parse an HTML tag, starting with the open (``<foo>``)."""
-        data = _TagOpenData()
+        data, start = _TagOpenData(), self._head
         self._push(contexts.TAG_OPEN)
         self._emit(tokens.TagOpenOpen())
         while True:
@@ -1329,12 +1329,13 @@ class Tokenizer:
                 not data.context & (data.CX_QUOTED | data.CX_NAME)
                 or data.context & data.CX_NOTE_SPACE
             )
-            if this is END:
+            if this is END or (this == "<" and self._is_tag_broken(start)):
                 if self._context & contexts.TAG_ATTR:
                     if data.context & data.CX_QUOTED:
                         # Unclosed attribute quote: reset, don't die
                         data.context = data.CX_ATTR_VALUE
-                        self._memoize_bad_route()
+                        if this is END:  # In another tag, a "<" can be in it
+                            self._memoize_bad_route()
                         self._pop()
                         self._head = data.reset
                         continue
@@ -1342,26 +1343,24 @@ class Tokenizer:
                 self._fail_route()
             elif this == ">" and can_exit:
                 self._handle_tag_close_open(data, tokens.TagCloseOpen)
+                if is_paired_html(self._stack[1].text):
+                    self._has_html_tags = True
+                    self._head -= 1  # Its contents and its end come later
+                    return self._pop()
                 self._context = contexts.TAG_BODY
-                if is_separate(self._stack[1].text):
-                    return self._handle_separate_tag()
                 if is_single(self._stack[1].text):
                     return self._handle_single_tag_end()
+                end = self._find_end_tag(self._stack[1].text.lower())
+                if end >= self._end:
+                    self._fail_route()  # There is no need to read all that follows
+                if is_separate(self._stack[1].text):
+                    return self._handle_separate_tag(end)
                 if is_parsable(self._stack[1].text):
                     return self._parse(push=False)
                 return self._handle_blacklisted_tag()
             elif this == "/" and nxt == ">" and can_exit:
                 self._handle_tag_close_open(data, tokens.TagCloseSelfclose)
                 return self._pop()
-            elif (
-                this == "<"
-                and not data.context & data.CX_QUOTED
-                and self._is_start_of_optional_tag()
-            ):
-                # No attribute has this in it, so the end of the open tag is missing
-                if self._context & contexts.TAG_ATTR:
-                    self._pop()
-                self._fail_route()
             else:
                 self._handle_tag_data(data, this)
             self._head += 1
@@ -1393,23 +1392,19 @@ class Tokenizer:
             self._head = reset
             self._emit_text("<")
         else:
+            if isinstance(tag[-1], tokens.TagCloseOpen):
+                self._last_html_tag = tag[1].text.lower()
             self._emit_all(tag)
-            if tag[-1].implicit and not is_single_only(tag[1].text):
-                stack = self._stack
-                self._single_tags.append(
-                    (tag[1].text.lower(), len(stack) - 1, stack.nested)
-                )
-                stack.nested = 0
 
-    def _emit_mark(self, text):
-        """Write ticks or a colon whose meaning depends on the rest of the line."""
+    def _emit_mark(self, text, terms=None):
+        """Write something whose meaning depends on the rest of the line."""
         # What is in a tag or external link is on the same line as what is around it
         inline = contexts.TAG_BODY | contexts.EXT_LINK_TITLE
         outer = (stack[1] for stack in reversed(self._stacks) if not stack[1] & inline)
         context = next(outer, 0)
         # With both, it is a "[[" in a parameter that starts no link
         is_whole = context & contexts.WIKILINK_TEXT and not context & contexts.PARAMETER
-        self._emit(styles.Mark(text=text, is_whole=bool(is_whole)))
+        self._emit(styles.Mark(text=text, terms=terms, is_whole=bool(is_whole)))
 
     def _handle_ticks(self):
         """Handle two or more ticks, which can be italics or bold."""
@@ -1423,19 +1418,37 @@ class Tokenizer:
         """Handle a list marker at the head (``#``, ``*``, ``;``, ``:``)."""
         markup = self._read()
         assert markup is not END
-        if markup == ";":
-            self._context |= contexts.DL_TERM
-            self._stacks[-1][5] = len(self._stack)
         self._emit(tokens.TagOpenOpen(wiki_markup=markup))
         self._emit_text(get_html_tag(markup))
         self._emit(tokens.TagCloseSelfclose())
 
     def _handle_list(self):
         """Handle a wiki-style list (``#``, ``*``, ``;``, ``:``)."""
+        start = self._head
         self._handle_list_marker()
         while self._read(1) in ("#", "*", ";", ":"):
             self._head += 1
             self._handle_list_marker()
+        prefix = "".join(self._text[start : self._head + 1])
+        if ";" in prefix:
+            self._context |= contexts.DL_TERM
+            self._emit_mark(";", self._count_terms(prefix, start))
+
+    def _count_terms(self, prefix, start):
+        """Return how many colons can end a term on a line that starts with *prefix*.
+
+        One can for each ``;``. If the line before starts with the same markers, there
+        is no new list here, so only the last marker counts.
+        """
+        if start and len(prefix) > 1:
+            index = start - 1
+            while index and self._text[index - 1] != "\n":
+                index -= 1
+            last = "".join(self._text[index : index + len(prefix) + 1])
+            markers = last[: len(last) - len(last.lstrip("*#;:"))]
+            if markers.replace(";", ":") == prefix.replace(";", ":"):
+                return int(prefix[-1] == ";")
+        return prefix.count(";")
 
     def _handle_hr(self):
         """Handle a wiki-style horizontal rule (``----``) in the string."""
@@ -1450,13 +1463,8 @@ class Tokenizer:
 
     def _handle_dl_term(self):
         """Handle the term in a description list (``foo`` in ``;foo:bar``)."""
-        tags, start = self._stacks[-1][4:6]
-        if self._read() == ":" and tags and tags[-1][1] >= start:
-            self._emit_text(":")  # A tag began after the ";" and has no end yet
-            return
         if self._read() == ":":
-            # It does not end the term if it is in italics or bold
-            self._emit_mark(":")
+            self._emit_mark(":")  # This depends on what is open here
         else:
             self._context ^= contexts.DL_TERM
             self._emit_text("\n")
@@ -1778,12 +1786,11 @@ class Tokenizer:
                 self._parse_external_link(False)
             elif this == "]" and self._context & contexts.EXT_LINK_TITLE:
                 return self._pop()
-            elif (
-                this == "="
-                and not self._global & contexts.GL_HEADING
-                and (self._single_tags or not self._context & contexts.TEMPLATE)
-            ):
-                if self._is_line_start():
+            elif this == "=" and not self._global & contexts.GL_HEADING:
+                if self._read(-1) in ("\n", START) or (
+                    # In a template, a heading can hide a pipe, but not after a comment
+                    self._is_line_start() and not self._context & contexts.TEMPLATE
+                ):
                     self._parse_heading()
                 else:
                     self._emit_text("=")
@@ -1799,7 +1806,7 @@ class Tokenizer:
                 else:
                     self._emit_text(this)
             elif this == "<" and nxt == "/" and self._read(2) is not END:
-                if not self._close_single_tag():
+                if not self._handle_html_end_tag():
                     if self._context & contexts.TAG_BODY:
                         self._handle_tag_open_close()
                     else:
@@ -1859,7 +1866,11 @@ class Tokenizer:
                         return self._handle_table_cell_end()
                     self._handle_table_cell("!!", "th", contexts.TABLE_TH_LINE)
                 elif this == "|" and self._context & contexts.TABLE_CELL_STYLE:
-                    return self._handle_table_cell_end(reset_for_style=True)
+                    if tokens.WikilinkOpen() not in self._stack:
+                        return self._handle_table_cell_end(reset_for_style=True)
+                    # What is before the first pipe in the text are no attributes then
+                    self._context ^= contexts.TABLE_CELL_STYLE
+                    self._emit_text(this)
                 # on newline, clear out cell line contexts
                 elif this == "\n" and self._context & contexts.TABLE_CELL_LINE_CONTEXTS:
                     self._context &= ~contexts.TABLE_CELL_LINE_CONTEXTS
@@ -1905,6 +1916,7 @@ class Tokenizer:
         self._end_tags = {}
         self._bad_routes = set()
         self._skip_style_tags = skip_style_tags
+        self._has_html_tags = False
 
         try:
             result = self._parse(context)
@@ -1913,4 +1925,6 @@ class Tokenizer:
         if self._stacks:  # pragma: no cover (untestable/exceptional case)
             err = "Python tokenizer exited with non-empty token stack"
             raise ParserError(err)
+        if self._has_html_tags:
+            result = tags.pair_tags(result, self.MAX_DEPTH)
         return styles.read_styles(result, self.MAX_DEPTH)

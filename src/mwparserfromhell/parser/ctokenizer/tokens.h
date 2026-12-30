@@ -67,8 +67,12 @@ extern PyObject *TagCloseClose;
 /* Names of values in tokens, and some of the values */
 
 extern PyObject *str_text;
-extern PyObject *str_wiki_markup;
+extern PyObject *str_continued;
+extern PyObject *str_implicit;
+extern PyObject *str_invalid;
+extern PyObject *str_padding;
 extern PyObject *str_suppress_space;
+extern PyObject *str_wiki_markup;
 
 extern PyObject *str_empty;
 extern PyObject *str_tag_b;
@@ -82,3 +86,8 @@ extern PyObject *str_markup_italics;
 
 void load_tokens_from_module(PyObject *);
 PyObject *create_token(PyObject *, PyObject *, PyObject *);
+PyObject *get_text(PyObject *);
+
+/* Macros */
+
+#define IS_TOKEN(token, class) ((PyObject *) Py_TYPE(token) == (class))

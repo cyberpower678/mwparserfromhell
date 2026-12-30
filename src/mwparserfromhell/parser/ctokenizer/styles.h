@@ -24,7 +24,18 @@ SOFTWARE.
 
 #include "common.h"
 
+/* What can happen on a line. The first three are marks. */
+typedef enum {
+    TICKS,
+    COLON,      /* one that is a mark */
+    TERM,       /* the ";" before it, or a tag that no term can end after */
+    OPEN,       /* the start of a tag or link that is a part of the line */
+    CLOSE,      /* its end */
+    CLOSE_CELL, /* the same if it is a cell or caption, like <td> */
+    END_TAG,    /* one like </b> without a start tag */
+} EventKind;
+
 /* Functions */
 
-PyObject *create_mark(Py_ssize_t, int);
+PyObject *create_mark(EventKind, Py_ssize_t, int);
 int read_styles(PyObject *);

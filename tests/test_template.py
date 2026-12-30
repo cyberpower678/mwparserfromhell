@@ -251,8 +251,11 @@ def test_get():
         ("x", "|[[b|c]]|=", "{{a|x=&#124;[[b|c]]&#124;=}}"),
         ("1", "[http://b.c]=", "{{a|[http://b.c]&#61;}}"),
         ("x", "'''b|c ''d|e''", "{{a|x='''b&#124;c ''d&#124;e''}}"),
-        # A pipe in a tag stays, it can belong to another parameter
-        ("x", "<b>|</b>", "{{a|x=<b>|</b>}}"),
+        ("x", "<b>|<i>|</i></b>", "{{a|x=<b>&#124;<i>&#124;</i></b>}}"),
+        ("x", "<small>b|c", "{{a|x=<small>b&#124;c}}"),
+        # Here, a pipe does not end the parameter, or it cannot be escaped
+        ("x", "<ref>|</ref>", "{{a|x=<ref>|</ref>}}"),
+        ("x", "<b c='|'>d</b>", "{{a|x=<b c='|'>d</b>}}"),
     ],
 )
 def test_add_escapes(name, value, expected):
@@ -262,6 +265,16 @@ def test_add_escapes(name, value, expected):
     assert expected == node
     reparsed = parse(str(node)).filter_templates()[0]
     assert [name] == [param.name for param in reparsed.params]
+
+
+@pytest.mark.parametrize("value", ["<b>c|d</b>", "<b>c|d", "''c|d''"])
+def test_add_keeps_given_tag(value):
+    """test that a tag stays as it is if a pipe in it is escaped"""
+    node = parse("{{a}}").filter_templates()[0]
+    given = parse(value)
+    node.add("x", given)
+    assert value == given
+    assert "{{a|x=" + value.replace("|", "&#124;") + "}}" == node
 
 
 def test_add_keeps_given_link():
@@ -315,7 +328,8 @@ def test_add_showkey_before_hidden():
     "text, value, expected",
     [
         ("{{a|b|c}}", '<i class="d">e</i>', '{{a|1=<i class="d">e</i>|2=c}}'),
-        ("{{a|b|c}}", "<b>d=e</b>", "{{a|1=<b>d=e</b>|2=c}}"),
+        ("{{a|b|c}}", "<b>d=e</b>", "{{a|<b>d&#61;e</b>|c}}"),
+        ("{{a|b|c}}", "<d>e=f</d>", "{{a|1=<d>e=f</d>|2=c}}"),
         ("{{a|b|c}}", '<ref name="d">e</ref>', '{{a|<ref name="d">e</ref>|c}}'),
         ("{{a|b|c}}", "<nowiki>=</nowiki>", "{{a|<nowiki>=</nowiki>|c}}"),
         ("{{a|b|c}}", "[http://d <i e=f>g</i>]", "{{a|1=[http://d <i e=f>g</i>]|2=c}}"),
@@ -330,10 +344,11 @@ def test_add_showkey_before_hidden():
         ("{{a|b| c }}", "<b>[[d|e=f]]</b>", "{{a|<b>[[d|e=f]]</b>| c }}"),
         ("{{a|b| c }}", "''d<!--=-->''", "{{a|''d<!--=-->''| c }}"),
         ("{{a|b| c }}", "<b><ref name=d /></b>", "{{a|<b><ref name=d /></b>| c }}"),
-        ("{{a|b|c}}", "<b>[http://d?e=f]</b>", "{{a|1=<b>[http://d?e=f]</b>|2=c}}"),
-        ("{{a|b|c}}", "<b>''d=e''</b>", "{{a|1=<b>''d=e''</b>|2=c}}"),
+        ("{{a|b|c}}", "<d>[http://e?f=g]</d>", "{{a|1=<d>[http://e?f=g]</d>|2=c}}"),
+        ("{{a|b|c}}", "<d>''e=f''</d>", "{{a|1=<d>''e=f''</d>|2=c}}"),
+        ("{{a|b|c}}", "<b>''d=e''", "{{a|<b>''d&#61;e''|c}}"),
         ("{{a|b|c}}", "<b><i d=e>f</i></b>", "{{a|1=<b><i d=e>f</i></b>|2=c}}"),
-        ("{{a#d|b|c}}", "<b>d=e</b>", "{{a#d|1=<b>d=e</b>|2=c}}"),
+        ("{{a#d|b|c}}", "<b d=e>f</b>", "{{a#d|1=<b d=e>f</b>|2=c}}"),
         # A parser function would print the key
         ("{{#if:a|b|c}}", "<i d=e>f</i>", "{{#if:a|<i d=e>f</i>|c}}"),
         ("{{safesubst:#if:a|b|c}}", "''d=e''", "{{safesubst:#if:a|''d&#61;e''|c}}"),

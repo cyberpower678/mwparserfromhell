@@ -567,6 +567,27 @@ def test_replace_ticks(text, ticks, expected):
         code.replace("''e", "x")
 
 
+@pytest.mark.parametrize(
+    "text, tag, expected",
+    [
+        ("<b>a</b> <b>c", "<b>", "xa</b> xc"),
+        ("a</b> <b>c</b>", "</b>", "ax <b>cx"),
+        ("{{a|<b>c}} <b>d</b>", "<b>", "{{a|xc}} xd</b>"),
+        ("<li>a<li>c</li>", "<li>", "xaxc</li>"),
+        ("<b>a</b>c</b> <b>a</b>", "<b>a</b>", "xc</b> x"),
+        ("<b>a <b>a</b>", "<b>a", "x x</b>"),
+    ],
+)
+def test_replace_half_tags(text, tag, expected):
+    """a start tag or end tag should be found everywhere, whatever belongs to it"""
+    code = parse(text)
+    code.replace(tag, "x")
+    assert expected == code
+    code = parse(text)
+    code.remove(tag)
+    assert expected.replace("x", "") == code
+
+
 def test_matches():
     """test Wikicode.matches()"""
     code1 = parse("Cleanup")

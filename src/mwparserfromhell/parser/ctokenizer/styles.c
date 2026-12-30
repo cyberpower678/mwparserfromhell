@@ -21,7 +21,9 @@ SOFTWARE.
 */
 
 #include "styles.h"
+#include "additions.h"
 #include "definitions.h"
+#include "tags.h"
 #include "tok_support.h"
 #include "tokens.h"
 
@@ -33,62 +35,62 @@ SOFTWARE.
     into the list of tokens, and the marks are taken out of it.
 */
 
-/* How many starts and ends can be added at one place. No more than one italics and one
-   bold are open at each depth, so the most are those of two empty tags, for five ticks
-   that end both in another tag. */
-#define MAX_ADDED 4
-
-/* A mark is a number, which no other token is. It says how many ticks there are, or 1
-   for a colon, and whether they are in the text of a wikilink, which is read as one
-   line even if there are line ends in it. */
-#define GET_COUNT(mark)    ((Py_ssize_t) (PyLong_AsLongLong(mark) >> 1))
+/* A mark is a number, which no other token is. It says of what kind it is, how many
+   ticks there are or how many terms can end after a ";", and whether it is in the text
+   of a wikilink, which is read as one line even if there are line ends in it. */
+#define GET_KIND(mark)     ((EventKind) (PyLong_AsLongLong(mark) >> 1 & 3))
+#define GET_COUNT(mark)    ((Py_ssize_t) (PyLong_AsLongLong(mark) >> 3))
 #define GET_IS_WHOLE(mark) ((int) (PyLong_AsLongLong(mark) & 1))
 
 /* Structs */
 
-/* A list that grows */
-typedef struct {
-    void *items;
-    Py_ssize_t count;
-    Py_ssize_t capacity;
-} Array;
-
 typedef enum { ITALICS, BOLD } StyleName;
 
-/* What can be added: the start or the end of italics or bold, an end without ticks, or
-   all of the tag for a colon that ends a term */
-typedef enum { START, END, HIDDEN_END, DESCRIPTION } TagKind;
+/* The number of the end of something that does not end on its line. All events have a
+   smaller one. */
+#define NO_END PY_SSIZE_T_MAX
 
-/* Where tags can be added */
-typedef struct {
-    Py_ssize_t index;  /* that of the token which they are added before */
-    Py_ssize_t offset; /* how much of the text of this token comes before them. The rest
-                          of a mark is markup, and does not become text */
-    int is_mark;       /* whether the token is a mark */
-    int count;
-    struct {
-        unsigned char kind; /* a TagKind */
-        unsigned char name; /* a StyleName */
-    } tags[MAX_ADDED];
-} Place;
-
-/* What can happen on a line */
-typedef enum {
-    TICKS,
-    COLON,  /* one that is a mark */
-    TERM,   /* the ";" before it */
-    OPEN,   /* the start of a tag or link that is a part of the line */
-    CLOSE,  /* its end, while the depth is still that of its contents */
-    CLOSED, /* what comes after it */
-} EventKind;
-
+/*
+    Something that happens on a line. Its number is its index in the list of events.
+*/
 typedef struct {
     EventKind kind;
     int depth;
-    int size; /* how many ticks are markup: two for italics, three for bold, five
-                 for both, or none */
-    Py_ssize_t place; /* the number of its place, which a TERM does not have */
+    Py_ssize_t before; /* the number of the place before it */
+    Py_ssize_t after;  /* that of the place after it, or -1 if nothing can be added. For
+                          a mark, it is the same, because the mark is left out */
+
+    /* Marks */
+    Py_ssize_t count; /* how many ticks there are, or terms that can end after a ";" */
+
+    /* Ticks */
+    Py_ssize_t text;      /* how many of them are text */
+    int size;             /* how many are markup: two for italics, three for bold, five
+                             for both, or none */
+    int style_count;      /* how much the others start or end */
+    Py_ssize_t styles[2]; /* the indexes of this in the list of styles */
+
+    /* The start of a tag or link */
+    Py_ssize_t end;   /* the number of its end */
+    Py_ssize_t outer; /* the number of the one that it is nested in, or -1 */
+
+    /* The end of a cell */
+    Py_ssize_t start; /* the number of its start, or -1 if that is on another line */
+
+    /* An end tag */
+    StyleName name; /* what it can end */
 } Event;
+
+/*
+    Italics or bold, from the ticks that start it to those that end it.
+*/
+typedef struct {
+    StyleName name;
+    Py_ssize_t start; /* the number of the event that starts it */
+    Py_ssize_t end;   /* the number of its end */
+    int is_open;      /* whether the current place is in it */
+    int is_split;     /* whether the current part has no start in the text */
+} Style;
 
 /*
     A line, starting with the first mark on it.
@@ -102,88 +104,49 @@ typedef struct {
     int deepest;        /* how deep anything on this line is nested */
     int deepest_before; /* the same for the lines before it */
     Py_ssize_t start;   /* the number of its first event */
+    Py_ssize_t opened;  /* that of the last tag or link whose end is not read yet, or -1
+                         */
 } Line;
 
-/* Italics or bold whose end is not known yet */
+/* Replaces the marks in a list of tokens */
 typedef struct {
-    StyleName name;
+    PyObject *source; /* all tokens, with the marks */
+    Additions additions;
     int depth;
-    int is_over;      /* whether the end was in a tag or link inside of it */
-    Py_ssize_t place; /* the number of the place before the last tag or link inside */
-} Style;
-
-/* What is open in MediaWiki, where italics and bold can overlap */
-typedef struct {
-    StyleName items[2];
-    int count;
-} NameList;
-
-typedef struct {
-    PyObject *tokens;
-    int depth;
-    Array places; /* in the order of the tokens */
     Array lines;  /* the current one, after those that it is nested in */
     Array events; /* of these lines, in the same order */
     Array starts; /* the numbers of the places before tags whose attributes are read */
-    Array styles; /* the italics and bold that are open in the tree */
-    /* While the tags are written, there is a gap in the list of tokens. What is before
-       it is done, and what is after it has still to be read. */
-    Py_ssize_t gap;
-    Py_ssize_t next;
-    int is_text;     /* whether the last token before the gap is text */
-    PyObject *texts; /* all strings that this text is made of, if there are several */
+    Array styles; /* all italics and bold on the line that ends */
+    Array nodes;  /* what is open on it: styles, and NULL for each tag or link */
 } StyleReader;
+
+/*
+    Writes the tags on a line at the places of its events.
+
+    The tags and links that are there already stay whole. If italics or bold end in one
+    of them, or in each other, they are split.
+*/
+typedef struct {
+    StyleReader *reader;
+    Style *styles[2]; /* those that have not reached their end. These are no more than
+                         one italics and one bold */
+    int style_count;
+    Py_ssize_t terms; /* how many terms can still end at a colon */
+    int term_depth;
+    Py_ssize_t place; /* the number of the place where to go on after the last event, or
+                         -1 */
+} LineWriter;
 
 /* Helpers */
 
 /*
-    Return a new mark. The count is that of the ticks, or 1 for a colon.
+    Return a new mark. The count is that of the ticks, or that of the terms that can end
+    after a ";".
 */
 PyObject *
-create_mark(Py_ssize_t count, int is_whole)
+create_mark(EventKind kind, Py_ssize_t count, int is_whole)
 {
-    return PyLong_FromLongLong((long long) count << 1 | is_whole);
-}
-
-/*
-    Return whether a token is of a class.
-*/
-static int
-is_token(PyObject *token, PyObject *type)
-{
-    return (PyObject *) Py_TYPE(token) == type;
-}
-
-/*
-    Return the text of a token, without a new reference to it.
-*/
-static PyObject *
-get_text(PyObject *token)
-{
-    return PyDict_GetItemWithError(token, str_text);
-}
-
-/*
-    Add an item to a list and return it to have its values set, or return NULL if there
-    was an error.
-*/
-static void *
-add_item(Array *array, size_t size)
-{
-    Py_ssize_t capacity;
-    void *items;
-
-    if (array->count == array->capacity) {
-        capacity = array->capacity ? array->capacity * 2 : 16;
-        items = realloc(array->items, capacity * size);
-        if (!items) {
-            PyErr_NoMemory();
-            return NULL;
-        }
-        array->items = items;
-        array->capacity = capacity;
-    }
-    return (char *) array->items + array->count++ * size;
+    return PyLong_FromLongLong((long long) count << 3 | kind << 1 | is_whole);
 }
 
 /*
@@ -205,40 +168,78 @@ has_events(const StyleReader *self)
 }
 
 /*
-    Add a place before the token at an index, or after so many characters of its text.
-    Return the number of the place, or -1 if there was an error.
+    Note that something happens on the current line between two places, and return this
+    to have its other values set, or return NULL if there was an error.
 */
-static Py_ssize_t
-add_place(StyleReader *self, Py_ssize_t index, Py_ssize_t offset)
+static Event *
+note(StyleReader *self, EventKind kind, Py_ssize_t before, Py_ssize_t after)
 {
-    Place *place = add_item(&self->places, sizeof(Place));
+    Event *event = add_item(&self->events, sizeof(Event));
 
-    if (!place) {
-        return -1;
+    if (!event) {
+        return NULL;
     }
-    place->index = index;
-    place->offset = offset;
-    place->is_mark = 0;
-    place->count = 0;
-    return self->places.count - 1;
+    memset(event, 0, sizeof(Event));
+    event->kind = kind;
+    event->depth = self->depth;
+    event->before = before;
+    event->after = after;
+    return event;
 }
 
 /*
-    Note that something happens on the current line. This takes the number of its place,
-    or -1 if there was an error when that was added.
+    Go on with something that is nested in the current line.
+*/
+static void
+go_deeper(StyleReader *self)
+{
+    Line *line = get_line(self);
+
+    self->depth++;
+    line->deepest = Py_MAX(line->deepest, self->depth);
+}
+
+/*
+    Note that a tag or link starts on the current line.
 */
 static int
-note(StyleReader *self, EventKind kind, Py_ssize_t place)
+note_open(StyleReader *self, Py_ssize_t before, Py_ssize_t after)
 {
-    Event *event = place < 0 ? NULL : add_item(&self->events, sizeof(Event));
+    Event *event = note(self, OPEN, before, after);
+    Line *line = get_line(self);
 
     if (!event) {
         return -1;
     }
-    event->kind = kind;
-    event->depth = self->depth;
-    event->size = 0;
-    event->place = place;
+    event->end = NO_END;
+    event->outer = line->opened;
+    line->opened = self->events.count - 1;
+    go_deeper(self);
+    return 0;
+}
+
+/*
+    Note that a tag or link ends. What follows it is at another index.
+*/
+static int
+note_close(StyleReader *self, EventKind kind, Py_ssize_t index, Py_ssize_t following)
+{
+    Py_ssize_t before = add_place(&self->additions, index, 0), after;
+    Line *line = get_line(self);
+    Event *close, *open;
+
+    after = before < 0 ? -1 : add_place(&self->additions, following, 0);
+    close = after < 0 ? NULL : note(self, kind, before, after);
+    if (!close) {
+        return -1;
+    }
+    close->start = line->opened;
+    if (line->opened >= 0) { // Otherwise, it started on another line
+        open = (Event *) self->events.items + line->opened;
+        open->end = self->events.count - 1;
+        line->opened = open->outer;
+    }
+    self->depth--;
     return 0;
 }
 
@@ -256,52 +257,41 @@ start_line(StyleReader *self, int is_whole)
     line->is_whole = is_whole;
     line->deepest = line->deepest_before = self->depth;
     line->start = self->events.count;
+    line->opened = -1;
     return 0;
 }
 
-/*
-    Go on with something that is nested in the current line.
-*/
-static void
-go_deeper(StyleReader *self)
-{
-    Line *line = get_line(self);
-
-    self->depth++;
-    line->deepest = Py_MAX(line->deepest, self->depth);
-}
-
-/* The end of a line */
+/* What the ticks on a line are */
 
 /*
     Return how likely it is that the first of three ticks is an apostrophe. It is most
     likely after a word with a single letter, like "l'''amour''", and least likely after
-    a space. The place is that of the ticks.
+    a space. There can be another tick in front of it.
 */
 static int
-rank_apostrophe(const StyleReader *self, const Place *place)
+rank_apostrophe(const StyleReader *self, const Event *event)
 {
-    Py_ssize_t index = place->index, i;
+    Py_ssize_t index = GET_PLACE(&self->additions, event->before)->index, i;
     Py_UCS4 before[2]; // The character before the three ticks, and the one before that
-    int count = 0;
     PyObject *token, *text;
+    int count = 0;
 
-    if (place->offset > 0) {
-        before[count++] = '\''; // One of four ticks is text
+    if (event->count > 3) {
+        before[count++] = '\'';
     }
     while (count < 2 && index > 0) {
-        token = PyList_GET_ITEM(self->tokens, --index);
-        if (is_token(token, Text)) {
+        token = PyList_GET_ITEM(self->source, --index);
+        if (IS_TOKEN(token, Text)) {
             text = get_text(token);
             for (i = PyUnicode_GET_LENGTH(text) - 1; i >= 0 && count < 2; i--) {
                 before[count++] = PyUnicode_READ_CHAR(text, i);
             }
-        } else if (is_token(token, CommentEnd)) {
-            while (!is_token(PyList_GET_ITEM(self->tokens, index), CommentStart)) {
+        } else if (IS_TOKEN(token, CommentEnd)) {
+            while (!IS_TOKEN(PyList_GET_ITEM(self->source, index), CommentStart)) {
                 index--;
             }
         } else {
-            if (is_token(token, ExternalLinkSeparator) &&
+            if (IS_TOKEN(token, ExternalLinkSeparator) &&
                 !PyDict_GetItemWithError(token, str_suppress_space)) {
                 before[count++] = ' ';
             }
@@ -319,56 +309,43 @@ rank_apostrophe(const StyleReader *self, const Place *place)
 }
 
 /*
-    Find out how many of the ticks on the current line are markup. The others are text.
+    Find out how many of the ticks at each event of the current line are markup. The
+    others are text.
 */
 static void
-get_ticks(StyleReader *self)
+get_sizes(StyleReader *self)
 {
-    const Line *line = get_line(self);
-    Event *events = self->events.items, *first = &events[line->start];
+    Event *events = self->events.items, *first = &events[get_line(self)->start];
     Event *end = &events[self->events.count], *event, *chosen = NULL;
-    Place *places = self->places.items, *place;
-    int lowest = MAX_DEPTH, highest = 0;
     int has_odd_italics = 0, has_odd_bold = 0, best = 0, rank;
 
     for (event = first; event < end; event++) {
         if (event->kind == TICKS) {
-            lowest = Py_MIN(lowest, event->depth);
-            highest = Py_MAX(highest, event->depth);
-        }
-    }
-    if (line->deepest + 2 * (highest - lowest + 1) >= MAX_DEPTH) {
-        // There can be one of each at any of these depths, which would be too deep
-        return;
-    }
-    for (event = first; event < end; event++) {
-        if (event->kind == TICKS) {
-            place = &places[event->place];
-            event->size = place->offset == 4 ? 3 : (int) Py_MIN(place->offset, 5);
-            place->offset -= event->size;
+            event->size = event->count == 4 ? 3 : (int) Py_MIN(event->count, 5);
             has_odd_italics ^= event->size != 3;
             has_odd_bold ^= event->size != 2;
         }
     }
-    if (!has_odd_italics || !has_odd_bold) {
-        return;
-    }
-    // One of those for bold is meant to be an apostrophe and italics
-    for (event = first; event < end; event++) {
-        rank = event->size == 3 ? rank_apostrophe(self, &places[event->place]) : 0;
-        if (rank > best) {
-            best = rank;
-            chosen = event;
+    if (has_odd_italics && has_odd_bold) {
+        // One of those for bold is meant to be an apostrophe and italics
+        for (event = first; event < end; event++) {
+            rank = event->size == 3 ? rank_apostrophe(self, event) : 0;
+            if (rank > best) {
+                best = rank;
+                chosen = event;
+            }
         }
     }
     if (chosen) {
         chosen->size = 2;
-        places[chosen->place].offset++;
+    }
+    for (event = first; event < end; event++) {
+        event->text -= event->size;
     }
 }
 
 /*
-    Return how many of the next ticks after an event are markup, or 0 if there are none.
+    Return the size of the next ticks after an event, or 0 if there are none.
 */
 static int
 get_next_size(const Event *event, const Event *end)
@@ -382,217 +359,442 @@ get_next_size(const Event *event, const Event *end)
 }
 
 /*
-    Store what the ticks of an event start or end, in this order, and return how many
-    names that are. The other names are those that are open.
+    Find out what the ticks on the current line start and end. Return how much of this
+    is open at the same time, or -1 if there was an error.
 */
 static int
-get_names(const Event *event,
-          const Event *end,
-          const NameList *names,
-          StyleName *result)
+find_styles(StyleReader *self)
 {
-    if (event->size < 5) {
-        result[0] = event->size == 2 ? ITALICS : BOLD;
-        return event->size > 0;
-    }
-    if (names->count > 0) {
-        result[0] = names->items[names->count - 1];
-    } else {
-        // What ends first is inside of the other one
-        result[0] = get_next_size(event, end) >= 3 ? ITALICS : BOLD;
-    }
-    result[1] = result[0] == ITALICS ? BOLD : ITALICS;
-    return 2;
-}
-
-/*
-    Remove a name if it is open, and return whether it was.
-*/
-static int
-remove_name(NameList *names, StyleName name)
-{
-    int i;
-
-    for (i = 0; i < names->count; i++) {
-        if (names->items[i] == name) {
-            names->items[i] = names->items[--names->count];
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/*
-    Add a tag at a place.
-*/
-static void
-add_tag(Place *place, TagKind kind, StyleName name)
-{
-    assert(place->count < MAX_ADDED);
-    place->tags[place->count].kind = kind;
-    place->tags[place->count].name = name;
-    place->count++;
-}
-
-/*
-    Return what was opened last, or NULL if nothing is open.
-*/
-static Style *
-get_last_style(const Array *styles)
-{
-    return styles->count > 0 ? (Style *) styles->items + styles->count - 1 : NULL;
-}
-
-/*
-    End what was opened last, at a place that has no ticks for it.
-*/
-static void
-hide_end(Place *place, Array *styles)
-{
-    add_tag(place, HIDDEN_END, get_last_style(styles)->name);
-    styles->count--;
-}
-
-/*
-    Start italics or bold at ticks.
-*/
-static int
-open_style(Place *place, Array *styles, StyleName name, const Event *event)
-{
-    Style *style = add_item(styles, sizeof(Style));
-
-    if (!style) {
-        return -1;
-    }
-    style->name = name;
-    style->depth = event->depth;
-    style->is_over = 0;
-    style->place = event->place;
-    add_tag(place, START, name);
-    return 0;
-}
-
-/*
-    End italics or bold at ticks.
-*/
-static void
-close_style(Place *place, Array *styles, StyleName name, const Event *event)
-{
-    Style *first = styles->items, *style = get_last_style(styles);
-
-    while (style && style->name != name) {
-        style = style > first ? style - 1 : NULL;
-    }
-    if (style && style->depth == event->depth) {
-        while (get_last_style(styles) != style) {
-            // This one goes on in HTML, but it cannot do that in a tree
-            hide_end(place, styles);
-        }
-        styles->count--;
-        add_tag(place, END, name);
-        return;
-    }
-    // They started outside of the tag or link that the ticks are in, or in one that is
-    // over. An empty tag has these ticks, because they are no text
-    add_tag(place, START, name);
-    add_tag(place, HIDDEN_END, name);
-    if (style) {
-        style->is_over = 1;
-    }
-}
-
-/*
-    Return whether the end of something that is open at a depth was in a tag or link
-    inside of it. Nothing deeper may be open.
-*/
-static int
-is_any_over(const Array *styles, int depth)
-{
-    const Style *items = styles->items;
-    Py_ssize_t i;
-
-    for (i = styles->count - 1; i >= 0 && items[i].depth == depth; i--) {
-        if (items[i].is_over) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/*
-    Add the tags for the current line, and return how deep these are nested, or -1 if
-    there was an error. This takes the number of the place at the end of the line.
-*/
-static int
-read_line(StyleReader *self, Py_ssize_t end_place)
-{
-    const Event *events = self->events.items, *event = &events[get_line(self)->start];
+    Event *events = self->events.items, *event = &events[get_line(self)->start];
     const Event *end = &events[self->events.count];
-    Place *places = self->places.items, *place;
-    Array *styles = &self->styles;
+    Py_ssize_t opened[2], number; // The styles that are open, the last one at the end
+    int count = 0, most = 0, i, k;
+    StyleName names[2];
     Style *style;
-    NameList names;
-    StyleName changed[2];
-    int is_term = 1; // Whether a colon can end a term
-    int most = 0, count, i;
 
-    styles->count = names.count = 0;
-    get_ticks(self);
+    self->styles.count = 0;
+    if (get_line(self)->deepest + 2 >= MAX_DEPTH) {
+        return 0; // Anything else than text would be too deep
+    }
+    get_sizes(self);
     for (; event < end; event++) {
-        place = &places[event->place];
-        switch (event->kind) {
-        case TICKS:
-            count = get_names(event, end, &names, changed);
-            for (i = 0; i < count; i++) {
-                if (remove_name(&names, changed[i])) {
-                    close_style(place, styles, changed[i], event);
-                    continue;
-                }
-                names.items[names.count++] = changed[i];
-                if (open_style(place, styles, changed[i], event)) {
-                    return -1;
-                }
-                most = Py_MAX(most, (int) styles->count);
-            }
-            break;
-        case COLON:
-            if (names.count == 0 && is_term) {
-                is_term = 0;
-                place->offset = 0;
-                add_tag(place, DESCRIPTION, 0);
-            }
-            break;
-        case TERM:
-            is_term = 1;
-            break;
-        case OPEN:
-            for (i = 1; i <= styles->count; i++) {
-                style = (Style *) styles->items + styles->count - i;
-                if (style->depth < event->depth) {
+        if (event->size == 0) {
+            continue;
+        }
+        names[0] = event->size == 2 ? ITALICS : BOLD;
+        if (event->size == 5 && count > 0) {
+            names[0] = ((Style *) self->styles.items)[opened[count - 1]].name;
+        } else if (event->size == 5 && get_next_size(event, end) >= 3) {
+            names[0] = ITALICS; // What ends first is inside of the other one
+        }
+        names[1] = names[0] == ITALICS ? BOLD : ITALICS;
+        event->style_count = event->size == 5 ? 2 : 1;
+        for (i = 0; i < event->style_count; i++) {
+            for (k = 0; k < count; k++) {
+                style = (Style *) self->styles.items + opened[k];
+                if (style->name == names[i]) {
                     break;
                 }
-                style->place = event->place;
             }
-            break;
-        case CLOSE:
-            while ((style = get_last_style(styles)) && style->depth == event->depth) {
-                hide_end(place, styles);
+            if (k < count) {
+                // The ticks end this one
+                number = opened[k];
+                opened[k] = opened[--count];
+                style->end = event - events;
+            } else {
+                style = add_item(&self->styles, sizeof(Style));
+                if (!style) {
+                    return -1;
+                }
+                memset(style, 0, sizeof(Style));
+                style->name = names[i];
+                style->start = event - events;
+                style->end = NO_END;
+                number = self->styles.count - 1;
+                opened[count++] = number;
+                most = Py_MAX(most, count);
             }
-            break;
-        case CLOSED:
-            while (is_any_over(styles, event->depth)) {
-                hide_end(place, styles);
-            }
-            break;
+            event->styles[i] = number;
         }
-    }
-    while ((style = get_last_style(styles))) {
-        // If the line ends in a tag, its next line must not be in the italics too
-        place = &places[style->depth == self->depth ? end_place : style->place];
-        hide_end(place, styles);
     }
     return most;
 }
+
+/* The tags on a line */
+
+/*
+    Write the start of italics or bold. It has ticks only the first time.
+*/
+static int
+write_start(LineWriter *self, Py_ssize_t place, Style *style)
+{
+    int is_bold = style->name == BOLD;
+    PyObject *markup = is_bold ? str_markup_bold : str_markup_italics;
+    PyObject *name = is_bold ? str_tag_b : str_tag_i;
+    PyObject *flag = style->is_split ? str_continued : NULL;
+    Style **node = add_item(&self->reader->nodes, sizeof(Style *));
+
+    if (!node) {
+        return -1;
+    }
+    *node = style;
+    style->is_open = 1;
+    return add_tag_part(
+        &self->reader->additions, place, TagOpenOpen, markup, flag, name, TagCloseOpen);
+}
+
+/*
+    Write the end of the last style that is open. The markup is NULL if it has ticks.
+*/
+static int
+write_end(LineWriter *self, Py_ssize_t place, PyObject *markup)
+{
+    Array *nodes = &self->reader->nodes;
+    Style *style = ((Style **) nodes->items)[--nodes->count];
+    PyObject *name = style->name == BOLD ? str_tag_b : str_tag_i;
+
+    style->is_open = 0;
+    return add_tag_part(&self->reader->additions,
+                        place,
+                        TagOpenClose,
+                        markup,
+                        NULL,
+                        name,
+                        TagCloseClose);
+}
+
+/*
+    Start what was split again, if it ends after the event with this number.
+*/
+static int
+start_again(LineWriter *self, Py_ssize_t place, Py_ssize_t end)
+{
+    Style *style;
+    int i;
+
+    for (i = 0; i < self->style_count; i++) {
+        style = self->styles[i];
+        if (style->end > end && !style->is_open) {
+            style->is_split = 1;
+            if (write_start(self, place, style)) {
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+/*
+    Go on with what is between the last event and a place, if anything.
+*/
+static int
+go_on(LineWriter *self, Py_ssize_t place)
+{
+    const Place *places = self->reader->additions.places.items, *last;
+
+    if (self->place < 0) {
+        return 0;
+    }
+    last = &places[self->place];
+    if (last->index + last->is_mark < places[place].index || places[place].offset > 0) {
+        return start_again(self, self->place, 0);
+    }
+    return 0;
+}
+
+/*
+    End all styles from this level on. They go on later, or end with the line.
+*/
+static int
+split(LineWriter *self, Py_ssize_t place, Py_ssize_t level)
+{
+    while (self->reader->nodes.count > level) {
+        if (write_end(self, place, str_empty)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/*
+    Return how much is open up to the last tag or link.
+*/
+static Py_ssize_t
+get_level(const LineWriter *self)
+{
+    const Array *nodes = &self->reader->nodes;
+    Py_ssize_t level = nodes->count;
+
+    while (level > 0 && ((Style **) nodes->items)[level - 1]) {
+        level--;
+    }
+    return level;
+}
+
+/*
+    Write text, which is in italics or bold if they are open. This steals the reference
+    to it, which is NULL if creating it failed.
+*/
+static int
+write_text(LineWriter *self, Py_ssize_t place, PyObject *text)
+{
+    PyObject *token = text ? create_token(Text, str_text, text) : NULL;
+
+    Py_XDECREF(text);
+    if (!token || start_again(self, place, 0)) {
+        Py_XDECREF(token);
+        return -1;
+    }
+    return add_token(&self->reader->additions, place, token);
+}
+
+/*
+    Return a text of so many ticks.
+*/
+static PyObject *
+create_ticks(Py_ssize_t count)
+{
+    PyObject *text = PyUnicode_New(count, 127);
+
+    if (text) {
+        memset(PyUnicode_DATA(text), '\'', count);
+    }
+    return text;
+}
+
+/*
+    Write the start of what some ticks start.
+*/
+static int
+start_style(LineWriter *self, Py_ssize_t place, Style *style)
+{
+    if (start_again(self, place, 0) || write_start(self, place, style)) {
+        return -1;
+    }
+    self->styles[self->style_count++] = style;
+    return 0;
+}
+
+/*
+    Take a style out of those that go on, if it is one of them.
+*/
+static void
+forget_style(LineWriter *self, const Style *style)
+{
+    int kept = 0, i;
+
+    for (i = 0; i < self->style_count; i++) {
+        if (self->styles[i] != style) {
+            self->styles[kept++] = self->styles[i];
+        }
+    }
+    self->style_count = kept;
+}
+
+/*
+    Write the end of what some ticks end.
+*/
+static int
+end_style(LineWriter *self, Py_ssize_t place, Style *style)
+{
+    const Array *nodes = &self->reader->nodes;
+
+    if (!style->is_open) {
+        // Nothing is left of it, but the ticks have to be in an empty tag
+        style->is_split = 1;
+        if (write_start(self, place, style)) {
+            return -1;
+        }
+    }
+    while (((Style **) nodes->items)[nodes->count - 1] != style) {
+        if (write_end(self, place, str_empty)) {
+            return -1;
+        }
+    }
+    forget_style(self, style);
+    return write_end(self, place, NULL);
+}
+
+/*
+    Handle ticks. The first ones can be text.
+*/
+static int
+write_ticks(LineWriter *self, const Event *event)
+{
+    Py_ssize_t number = event - (Event *) self->reader->events.items;
+    Style *style;
+    int i;
+
+    if (event->text > 0 && write_text(self, event->before, create_ticks(event->text))) {
+        return -1;
+    }
+    for (i = 0; i < event->style_count; i++) {
+        style = (Style *) self->reader->styles.items + event->styles[i];
+        if (style->end == number ? end_style(self, event->before, style)
+                                 : start_style(self, event->before, style)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/*
+    Handle a colon, which can end a term.
+*/
+static int
+write_colon(LineWriter *self, const Event *event)
+{
+    if (self->style_count > 0 || !self->terms || event->depth != self->term_depth) {
+        return write_text(self, event->before, Py_NewRef(str_markup_colon));
+    }
+    self->terms--;
+    return add_tag_part(&self->reader->additions,
+                        event->before,
+                        TagOpenOpen,
+                        str_markup_colon,
+                        NULL,
+                        str_tag_dd,
+                        TagCloseSelfclose);
+}
+
+/*
+    Handle the start of a tag or link. What ends in it cannot be around it.
+*/
+static int
+write_open(LineWriter *self, const Event *event)
+{
+    Array *nodes = &self->reader->nodes;
+    Py_ssize_t level = get_level(self); // All before that ends after the last tag
+    Style **node;
+
+    while (level < nodes->count && ((Style **) nodes->items)[level]->end > event->end) {
+        level++;
+    }
+    if (split(self, event->before, level) ||
+        start_again(self, event->before, event->end)) {
+        return -1;
+    }
+    node = add_item(nodes, sizeof(Style *));
+    if (!node) {
+        return -1;
+    }
+    *node = NULL;
+    return 0;
+}
+
+/*
+    Handle the end of a tag or link, which can be one from another line.
+*/
+static int
+write_close(LineWriter *self, const Event *event)
+{
+    Array *nodes = &self->reader->nodes;
+
+    if (split(self, event->before, get_level(self))) {
+        return -1;
+    }
+    nodes->count = Py_MAX(nodes->count - 1, 0);
+    return 0;
+}
+
+/*
+    Handle the end of a cell. What started in it does not go on after that.
+*/
+static int
+write_close_cell(LineWriter *self, const Event *event)
+{
+    int i;
+
+    for (i = self->style_count - 1; i >= 0; i--) {
+        if (self->styles[i]->start > event->start) {
+            forget_style(self, self->styles[i]);
+        }
+    }
+    return write_close(self, event);
+}
+
+/*
+    Handle an end tag without a start tag. It can end what ticks started.
+*/
+static int
+write_end_tag(LineWriter *self, const Event *event)
+{
+    const Array *nodes = &self->reader->nodes;
+    Py_ssize_t level = get_level(self);
+    Style *style = NULL;
+    int i;
+
+    for (i = 0; i < self->style_count; i++) {
+        if (self->styles[i]->name == event->name) {
+            style = self->styles[i];
+        }
+    }
+    if (!style) {
+        return 0;
+    }
+    if (style->is_open) {
+        while (level < nodes->count && ((Style **) nodes->items)[level] != style) {
+            level++;
+        }
+        if (level == nodes->count) {
+            return 0; // It is around a tag that goes on
+        }
+    }
+    forget_style(self, style);
+    return style->is_open ? split(self, event->before, level) : 0;
+}
+
+/*
+    Handle an event.
+*/
+static int
+write_event(LineWriter *self, const Event *event)
+{
+    switch (event->kind) {
+    case TICKS:
+        return write_ticks(self, event);
+    case COLON:
+        return write_colon(self, event);
+    case TERM:
+        self->terms = event->count;
+        self->term_depth = event->depth;
+        return 0;
+    case OPEN:
+        return write_open(self, event);
+    case CLOSE:
+        return write_close(self, event);
+    case CLOSE_CELL:
+        return write_close_cell(self, event);
+    case END_TAG:
+        return write_end_tag(self, event);
+    }
+    return 0;
+}
+
+/*
+    Write all tags on the current line, which ends at a place.
+*/
+static int
+write_line(StyleReader *reader, Py_ssize_t place)
+{
+    const Event *events = reader->events.items;
+    LineWriter self = {.reader = reader, .place = -1};
+    Py_ssize_t i;
+
+    reader->nodes.count = 0;
+    for (i = get_line(reader)->start; i < reader->events.count; i++) {
+        if (go_on(&self, events[i].before)) {
+            return -1;
+        }
+        self.place = events[i].after;
+        if (write_event(&self, &events[i])) {
+            return -1;
+        }
+    }
+    return go_on(&self, place) || split(&self, place, get_level(&self)) ? -1 : 0;
+}
+
+/* The end of a line */
 
 /*
     Decide what the marks on the current line are, and start the next line.
@@ -605,11 +807,13 @@ end_line(StyleReader *self, Py_ssize_t index, Py_ssize_t offset)
     int most;
 
     if (has_events(self)) {
-        place = add_place(self, index, offset);
-        if (place < 0 || (most = read_line(self, place)) < 0) {
+        most = find_styles(self);
+        place = most < 0 ? -1 : add_place(&self->additions, index, offset);
+        if (place < 0 || write_line(self, place)) {
             return -1;
         }
         line->deepest += most;
+        line->opened = -1;
         self->events.count = line->start;
     }
     line->deepest_before = Py_MAX(line->deepest_before, line->deepest);
@@ -650,31 +854,33 @@ handle_text(StyleReader *self, Py_ssize_t index)
     PyObject *text;
     Py_ssize_t offset;
 
-    if (!has_events(self) || get_line(self)->is_whole) {
+    if (get_line(self)->is_whole) {
         return 0;
     }
-    text = get_text(PyList_GET_ITEM(self->tokens, index));
+    text = get_text(PyList_GET_ITEM(self->source, index));
     offset = PyUnicode_FindChar(text, '\n', 0, PyUnicode_GET_LENGTH(text), 1);
     if (offset < 0) {
-        return offset == -1 ? 0 : -1;
+        return 0;
     }
     return self->lines.count == 1 ? leave_lines(self, index, offset)
                                   : end_line(self, index, offset);
 }
 
 /*
-    Handle a mark. Until its line is read, all of it is text.
+    Handle a mark. Until its line is read, all of its ticks are text.
 */
 static int
 handle_mark(StyleReader *self, Py_ssize_t index)
 {
-    Py_ssize_t count = GET_COUNT(PyList_GET_ITEM(self->tokens, index));
-    Py_ssize_t place = add_place(self, index, count);
+    PyObject *mark = PyList_GET_ITEM(self->source, index);
+    Py_ssize_t place = add_place(&self->additions, index, 0);
+    Event *event = place < 0 ? NULL : note(self, GET_KIND(mark), place, place);
 
-    if (note(self, count == 1 ? COLON : TICKS, place)) {
+    if (!event) {
         return -1;
     }
-    ((Place *) self->places.items)[place].is_mark = 1;
+    event->count = event->text = GET_COUNT(mark);
+    GET_PLACE(&self->additions, place)->is_mark = 1;
     return 0;
 }
 
@@ -689,7 +895,7 @@ handle_open(StyleReader *self)
 }
 
 /*
-    Handle what separates two parts of a template, argument, or wikilink.
+    Handle what separates two parts of a template, argument, wikilink, or tag.
 */
 static int
 handle_separator(StyleReader *self, Py_ssize_t index)
@@ -701,7 +907,7 @@ handle_separator(StyleReader *self, Py_ssize_t index)
         return -1;
     }
     get_line(self)->is_whole =
-        is_token(PyList_GET_ITEM(self->tokens, index), WikilinkSeparator);
+        IS_TOKEN(PyList_GET_ITEM(self->source, index), WikilinkSeparator);
     return 0;
 }
 
@@ -719,29 +925,31 @@ handle_close(StyleReader *self, Py_ssize_t index)
 }
 
 /*
-    Go into a tag or link on this line. This takes the number of the place before it.
+    Handle the start of an external link. Nothing can be added to its URL.
 */
 static int
-enter(StyleReader *self, Py_ssize_t place)
+handle_link_open(StyleReader *self, Py_ssize_t index)
 {
-    if (note(self, OPEN, place)) {
-        return -1;
-    }
-    go_deeper(self);
-    return 0;
+    Py_ssize_t place = add_place(&self->additions, index, 0);
+
+    return place < 0 ? -1 : note_open(self, place, -1);
 }
 
 /*
-    Go on after a tag or link on this line, whose end starts at an index.
+    Handle the start of the title of an external link.
 */
 static int
-leave(StyleReader *self, Py_ssize_t index, Py_ssize_t following)
+handle_link_separator(StyleReader *self, Py_ssize_t index)
 {
-    if (note(self, CLOSE, add_place(self, index, 0))) {
+    Py_ssize_t place = add_place(&self->additions, index + 1, 0);
+    Py_ssize_t opened = get_line(self)->opened;
+
+    if (place < 0) {
         return -1;
     }
-    self->depth--;
-    return note(self, CLOSED, add_place(self, following, 0));
+    assert(opened >= 0); // No line starts or ends in a URL
+    ((Event *) self->events.items)[opened].after = place;
+    return 0;
 }
 
 /*
@@ -751,20 +959,18 @@ leave(StyleReader *self, Py_ssize_t index, Py_ssize_t following)
 static int
 has_lines(const StyleReader *self, Py_ssize_t index)
 {
-    PyObject *token = PyList_GET_ITEM(self->tokens, index), *name;
-    PyObject *markup = PyDict_GetItemWithError(token, str_wiki_markup);
-    Py_UCS4 first;
+    PyObject *token = PyList_GET_ITEM(self->source, index), *name;
     int separate, parsable;
 
-    if (markup) {
-        // Only tables, rows, and cells have. The last two have no markup at the end
-        first = PyUnicode_READ_CHAR(markup, 0);
-        return PyUnicode_GET_LENGTH(markup) == 0 || first == '{' || first == '|' ||
-               first == '!';
+    if (PyDict_GetItemWithError(token, str_wiki_markup)) {
+        return 1; // Only tables, rows, and cells have contents and wiki markup
+    }
+    if (get_html_name(self->source, index)) {
+        return 0;
     }
     // An end tag can have spaces after its name
-    name = get_text(PyList_GET_ITEM(self->tokens, index + 1));
-    name = PyObject_CallMethod(name, "rstrip", NULL);
+    name = get_text(PyList_GET_ITEM(self->source, index + 1));
+    name = PyUnicode_Substring(name, 0, get_name_length(name));
     if (!name) {
         return -1;
     }
@@ -780,14 +986,8 @@ has_lines(const StyleReader *self, Py_ssize_t index)
 static int
 handle_tag_open_open(StyleReader *self, Py_ssize_t index)
 {
-    PyObject *token = PyList_GET_ITEM(self->tokens, index);
-    PyObject *markup = PyDict_GetItemWithError(token, str_wiki_markup);
-    Py_ssize_t place, *start;
+    Py_ssize_t place = add_place(&self->additions, index, 0), *start;
 
-    if (markup && PyUnicode_READ_CHAR(markup, 0) == ';' && note(self, TERM, 0)) {
-        return -1;
-    }
-    place = add_place(self, index, 0);
     start = place < 0 ? NULL : add_item(&self->starts, sizeof(Py_ssize_t));
     if (!start) {
         return -1;
@@ -802,7 +1002,7 @@ handle_tag_open_open(StyleReader *self, Py_ssize_t index)
 static int
 handle_tag_close_open(StyleReader *self, Py_ssize_t index)
 {
-    Py_ssize_t place;
+    Py_ssize_t before, after;
     int result;
 
     if (handle_close(self, index)) {
@@ -813,13 +1013,13 @@ handle_tag_close_open(StyleReader *self, Py_ssize_t index)
         self->depth++;
         return 0;
     }
-    self->starts.count--;
-    place = ((Py_ssize_t *) self->starts.items)[self->starts.count];
-    result = has_lines(self, ((Place *) self->places.items)[place].index);
-    if (result < 0) {
-        return -1;
+    before = ((Py_ssize_t *) self->starts.items)[--self->starts.count];
+    result = has_lines(self, GET_PLACE(&self->additions, before)->index);
+    if (result) {
+        return result < 0 ? -1 : handle_open(self);
     }
-    return result ? handle_open(self) : enter(self, place);
+    after = add_place(&self->additions, index + 1, 0);
+    return after < 0 ? -1 : note_open(self, before, after);
 }
 
 /*
@@ -828,12 +1028,35 @@ handle_tag_close_open(StyleReader *self, Py_ssize_t index)
 static int
 handle_tag_close_selfclose(StyleReader *self, Py_ssize_t index)
 {
+    PyObject *token = PyList_GET_ITEM(self->source, index);
+    Py_ssize_t before, after, start;
+    int name, is_invalid;
+    Event *event;
+
     if (handle_close(self, index)) {
         return -1;
     }
-    if (self->lines.count > 0) {
-        self->starts.count--;
+    if (self->lines.count == 0) {
+        return 0;
     }
+    before = ((Py_ssize_t *) self->starts.items)[--self->starts.count];
+    if (!PyDict_GetItemWithError(token, str_implicit)) {
+        return 0;
+    }
+    start = GET_PLACE(&self->additions, before)->index;
+    name = get_html_name(self->source, start);
+    token = PyList_GET_ITEM(self->source, start);
+    is_invalid = PyDict_GetItemWithError(token, str_invalid) != NULL;
+    if (!name || (is_invalid && name != HTML_B && name != HTML_I)) {
+        return 0;
+    }
+    // If it is no end tag, MediaWiki thinks that it goes on, so no term ends after it
+    after = add_place(&self->additions, index + 1, 0);
+    event = after < 0 ? NULL : note(self, is_invalid ? END_TAG : TERM, before, after);
+    if (!event) {
+        return -1;
+    }
+    event->name = name == HTML_B ? BOLD : ITALICS;
     return 0;
 }
 
@@ -843,12 +1066,14 @@ handle_tag_close_selfclose(StyleReader *self, Py_ssize_t index)
 static int
 handle_tag_open_close(StyleReader *self, Py_ssize_t index)
 {
-    int result = has_lines(self, index);
+    int result = has_lines(self, index), name, is_cell;
 
-    if (result < 0) {
-        return -1;
+    if (result) {
+        return result < 0 ? -1 : handle_close(self, index);
     }
-    return result ? handle_close(self, index) : leave(self, index, index + 3);
+    name = get_html_name(self->source, index);
+    is_cell = name == HTML_CAPTION || name == HTML_TD || name == HTML_TH;
+    return note_close(self, is_cell ? CLOSE_CELL : CLOSE, index, index + 3);
 }
 
 /*
@@ -857,7 +1082,7 @@ handle_tag_open_close(StyleReader *self, Py_ssize_t index)
 static int
 handle_token(StyleReader *self, Py_ssize_t index)
 {
-    PyObject *token = PyList_GET_ITEM(self->tokens, index);
+    PyObject *token = PyList_GET_ITEM(self->source, index);
     PyObject *type = (PyObject *) Py_TYPE(token);
 
     // The first ones are the most frequent
@@ -868,7 +1093,8 @@ handle_token(StyleReader *self, Py_ssize_t index)
         return handle_mark(self, index);
     }
     if (type == TemplateParamSeparator || type == TemplateParamEquals ||
-        type == WikilinkSeparator || type == ArgumentSeparator) {
+        type == WikilinkSeparator || type == ArgumentSeparator ||
+        type == TagAttrStart || type == TagAttrEquals) {
         return handle_separator(self, index);
     }
     if (type == WikilinkOpen || type == TemplateOpen || type == HeadingStart ||
@@ -892,13 +1118,18 @@ handle_token(StyleReader *self, Py_ssize_t index)
         return handle_tag_open_close(self, index);
     }
     if (type == ExternalLinkOpen) {
-        return enter(self, add_place(self, index, 0));
+        return handle_link_open(self, index);
+    }
+    if (type == ExternalLinkSeparator) {
+        return handle_link_separator(self, index);
     }
     if (type == ExternalLinkClose) {
-        return leave(self, index, index + 1);
+        return note_close(self, CLOSE, index, index + 1);
     }
     return 0;
 }
+
+/* All lines */
 
 /*
     Read a line from the first mark on it, and return the index of the token after it,
@@ -907,17 +1138,17 @@ handle_token(StyleReader *self, Py_ssize_t index)
 static Py_ssize_t
 read_from(StyleReader *self, Py_ssize_t index)
 {
-    PyObject *token = PyList_GET_ITEM(self->tokens, index);
+    PyObject *token = PyList_GET_ITEM(self->source, index);
 
     if (start_line(self, GET_IS_WHOLE(token))) {
         return -1;
     }
-    while (index < PyList_GET_SIZE(self->tokens)) {
+    while (index < PyList_GET_SIZE(self->source)) {
         if (handle_token(self, index)) {
             return -1;
         }
-        token = PyList_GET_ITEM(self->tokens, index);
-        index += is_token(token, TagOpenClose) ? 3 : 1;
+        token = PyList_GET_ITEM(self->source, index);
+        index += IS_TOKEN(token, TagOpenClose) ? 3 : 1;
         if (self->lines.count == 0) {
             return index;
         }
@@ -927,8 +1158,7 @@ read_from(StyleReader *self, Py_ssize_t index)
 
 /*
     Return how the depth changes at a token. While tokenizing, it is not known how deep
-    a mark is nested, because a tag like <li> has contents only if there is an end tag
-    later.
+    a mark is nested, because where an HTML tag ends is only known after that.
 */
 static int
 get_depth_change(PyObject *token)
@@ -952,248 +1182,6 @@ get_depth_change(PyObject *token)
     return 0;
 }
 
-/* The result */
-
-/*
-    Join the strings of the text before the gap, if there are several. This is done once
-    for all of them, because each time takes as long as the whole text is.
-*/
-static int
-join_texts(StyleReader *self)
-{
-    PyObject *text;
-    int failed;
-
-    if (!self->texts) {
-        return 0;
-    }
-    text = PyUnicode_Join(str_empty, self->texts);
-    Py_CLEAR(self->texts);
-    if (!text) {
-        return -1;
-    }
-    failed =
-        PyDict_SetItem(PyList_GET_ITEM(self->tokens, self->gap - 1), str_text, text);
-    Py_DECREF(text);
-    return failed;
-}
-
-/*
-    Write a new token to the start of the gap.
-*/
-static int
-write_token(StyleReader *self, PyObject *type, PyObject *name, PyObject *value)
-{
-    PyObject *token = join_texts(self) ? NULL : create_token(type, name, value);
-
-    if (!token) {
-        return -1;
-    }
-    self->is_text = type == Text;
-    return PyList_SetItem(self->tokens, self->gap++, token);
-}
-
-/*
-    Write text, which becomes one token with any text before it. Steals the reference to
-    it, which is NULL if creating it failed.
-*/
-static int
-write_text(StyleReader *self, PyObject *text)
-{
-    PyObject *before;
-    int failed = !text;
-
-    if (!failed && self->is_text && !self->texts) {
-        before = get_text(PyList_GET_ITEM(self->tokens, self->gap - 1));
-        self->texts = PyList_New(0);
-        failed = !self->texts || PyList_Append(self->texts, before);
-    }
-    if (!failed) {
-        failed = self->is_text ? PyList_Append(self->texts, text)
-                               : write_token(self, Text, str_text, text);
-    }
-    Py_XDECREF(text);
-    return failed;
-}
-
-/*
-    Write the part of a mark that is text.
-*/
-static int
-write_mark(StyleReader *self, const Place *place)
-{
-    PyObject *mark = PyList_GET_ITEM(self->tokens, self->next), *text;
-
-    self->next++;
-    if (place->offset == 0) {
-        return 0;
-    }
-    if (GET_COUNT(mark) == 1) {
-        return write_text(self, Py_NewRef(str_markup_colon));
-    }
-    text = PyUnicode_New(place->offset, 127);
-    if (text) {
-        memset(PyUnicode_DATA(text), '\'', place->offset);
-    }
-    return write_text(self, text);
-}
-
-/*
-    Write the first or the last three tokens of a tag. The markup may be NULL.
-*/
-static int
-write_tag(StyleReader *self,
-          PyObject *first,
-          PyObject *markup,
-          PyObject *name,
-          PyObject *last)
-{
-    return write_token(self, first, str_wiki_markup, markup) ||
-           write_token(self, Text, str_text, name) ||
-           write_token(self, last, NULL, NULL);
-}
-
-/*
-    Write the tags that were added at a place.
-*/
-static int
-write_tags(StyleReader *self, const Place *place)
-{
-    PyObject *name, *markup;
-    int i, is_bold, failed = 0;
-
-    for (i = 0; !failed && i < place->count; i++) {
-        is_bold = place->tags[i].name == BOLD;
-        name = is_bold ? str_tag_b : str_tag_i;
-        markup = is_bold ? str_markup_bold : str_markup_italics;
-        switch (place->tags[i].kind) {
-        case START:
-            failed = write_tag(self, TagOpenOpen, markup, name, TagCloseOpen);
-            break;
-        case END:
-            failed = write_tag(self, TagOpenClose, NULL, name, TagCloseClose);
-            break;
-        case HIDDEN_END:
-            failed = write_tag(self, TagOpenClose, str_empty, name, TagCloseClose);
-            break;
-        case DESCRIPTION:
-            failed = write_tag(
-                self, TagOpenOpen, str_markup_colon, str_tag_dd, TagCloseSelfclose);
-            break;
-        }
-    }
-    return failed;
-}
-
-/*
-    Write text with the end of a line in it, and the tags that end there.
-*/
-static int
-write_line_end(StyleReader *self, const Place *place)
-{
-    PyObject *text = get_text(PyList_GET_ITEM(self->tokens, self->next));
-    Py_ssize_t length = PyUnicode_GET_LENGTH(text);
-    int failed;
-
-    Py_INCREF(text); // Its token is in the gap from now on, and can be overwritten
-    self->next++;
-    failed = write_text(self, PyUnicode_Substring(text, 0, place->offset)) ||
-             write_tags(self, place) ||
-             write_text(self, PyUnicode_Substring(text, place->offset, length));
-    Py_DECREF(text);
-    return failed;
-}
-
-/*
-    Go on with the tokens before an index, which get to the other side of the gap.
-*/
-static int
-move_gap(StyleReader *self, Py_ssize_t index)
-{
-    PyObject **tokens = PySequence_Fast_ITEMS(self->tokens), *token;
-    Py_ssize_t gap, next;
-
-    if (self->next < index && self->is_text && is_token(tokens[self->next], Text)) {
-        // Only the first one can have other text before it
-        token = tokens[self->next++];
-        if (write_text(self, Py_NewRef(get_text(token)))) {
-            return -1;
-        }
-    }
-    if (self->next == index) {
-        return 0;
-    }
-    if (join_texts(self)) {
-        return -1;
-    }
-    for (gap = self->gap, next = self->next; next < index; gap++, next++) {
-        token = tokens[gap];
-        tokens[gap] = tokens[next];
-        tokens[next] = token;
-    }
-    self->gap = gap;
-    self->next = next;
-    self->is_text = is_token(tokens[gap - 1], Text);
-    return 0;
-}
-
-/*
-    Make a gap of some size before an index in the list of tokens. This takes less time
-    than a new list, because tokens keep their references when they are moved. The gap
-    is always filled with something, so the list can be freed at any time.
-*/
-static int
-make_gap(StyleReader *self, Py_ssize_t index, Py_ssize_t size)
-{
-    PyObject *none = PyTuple_Pack(1, Py_None);
-    PyObject *gap = none ? PySequence_Repeat(none, size) : NULL;
-    int failed = !gap || PyList_SetSlice(self->tokens, index, index, gap);
-
-    Py_XDECREF(none);
-    Py_XDECREF(gap);
-    self->gap = index;
-    self->next = index + size;
-    self->is_text =
-        index > 0 && is_token(PyList_GET_ITEM(self->tokens, index - 1), Text);
-    return failed;
-}
-
-/*
-    Put the tags into the list of tokens, and take the marks out of it.
-*/
-static int
-write_tokens(StyleReader *self)
-{
-    const Place *first = self->places.items, *place;
-    const Place *end = first + self->places.count;
-    Py_ssize_t size = 0;
-    int failed;
-
-    for (place = first; place < end; place++) {
-        size += 3 * place->count + (place->offset > 0);
-    }
-    failed = make_gap(self, first->index, size);
-    for (place = first; !failed && place < end; place++) {
-        if (place->count == 0 && !place->is_mark) {
-            continue;
-        }
-        if (move_gap(self, place->index + size)) {
-            return -1;
-        }
-        if (place->is_mark) {
-            failed = write_mark(self, place) || write_tags(self, place);
-        } else if (place->offset == 0) {
-            failed = write_tags(self, place);
-        } else {
-            failed = write_line_end(self, place);
-        }
-    }
-    if (failed || move_gap(self, PyList_GET_SIZE(self->tokens)) || join_texts(self)) {
-        return -1;
-    }
-    return PyList_SetSlice(self->tokens, self->gap, self->next, NULL);
-}
-
 /*
     Replace the marks in a list of tokens by tags for italics and bold, or by text. If
     there is an error, the list is of no use after it.
@@ -1201,7 +1189,7 @@ write_tokens(StyleReader *self)
 int
 read_styles(PyObject *tokens)
 {
-    StyleReader self = {.tokens = tokens};
+    StyleReader self = {.source = tokens, .additions = {.tokens = tokens}};
     Py_ssize_t size = PyList_GET_SIZE(tokens), index = 0;
     PyObject **items = PySequence_Fast_ITEMS(tokens);
 
@@ -1213,14 +1201,15 @@ read_styles(PyObject *tokens)
             index++;
         }
     }
-    if (index >= 0 && self.places.count > 0 && write_tokens(&self)) {
+    if (index >= 0 && self.additions.places.count > 0 &&
+        write_additions(&self.additions)) {
         index = -1;
     }
-    free(self.places.items);
+    free_additions(&self.additions);
     free(self.lines.items);
     free(self.events.items);
     free(self.starts.items);
     free(self.styles.items);
-    Py_XDECREF(self.texts);
+    free(self.nodes.items);
     return index < 0 ? -1 : 0;
 }

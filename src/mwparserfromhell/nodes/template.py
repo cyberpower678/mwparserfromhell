@@ -38,7 +38,7 @@ from .argument import Argument
 from .external_link import ExternalLink
 from .extras import Parameter
 from .html_entity import HTMLEntity
-from .tag import STYLE_MARKUP, Tag, is_open_style
+from .tag import Tag, is_open, is_transparent
 from .text import Text
 
 if TYPE_CHECKING:
@@ -140,11 +140,7 @@ class Template(Node):
                 node = copy(node)  # It can be of a class with more in it
                 node.url = cls._surface_escape(node.url, char)
                 node.title = node.title and cls._surface_escape(node.title, char)
-            elif (
-                isinstance(node, Tag)
-                and node.wiki_markup in STYLE_MARKUP
-                and char in node.contents
-            ):
+            elif is_transparent(node) and char in node.contents:
                 node = copy(node)
                 node.contents = cls._surface_escape(node.contents, char)
             elif isinstance(node, Text) and char in node:
@@ -266,7 +262,7 @@ class Template(Node):
             if len(text) > length:
                 nodes.append(Text(text[:-length]))
             length -= len(text)
-        if length > 0 and nodes and is_open_style(nodes[-1]):
+        if length > 0 and nodes and is_open(nodes[-1]):
             nodes[-1] = node = copy(nodes[-1])
             node.contents = parse_anything([node.contents])  # With a list of its own
             cls._cut_end(node.contents.nodes, length)
@@ -351,14 +347,12 @@ class Template(Node):
         another tag, because MediaWiki knows them before it looks for one.
         """
         for node in code.nodes:
-            if isinstance(node, Tag) and node.wiki_markup in STYLE_MARKUP:
-                parts, inside = [node.contents], in_tag
-            elif isinstance(node, Tag):
+            if isinstance(node, Tag):
                 if not is_parsable(str(node.tag)) or is_separate(str(node.tag)):
                     continue
                 if any(attr.value is not None for attr in node.attributes):
                     return True
-                parts, inside = [node.contents], True
+                parts, inside = [node.contents], in_tag or not is_transparent(node)
             elif isinstance(node, ExternalLink):
                 parts, inside = [node.url, node.title], in_tag
             elif in_tag and isinstance(node, Text) and "=" in node:
@@ -377,7 +371,7 @@ class Template(Node):
         node = code.nodes[-1]
         if isinstance(node, ExternalLink) and not node.brackets:
             return cls._ends_with_brace(node.url)
-        if is_open_style(node):
+        if is_open(node):
             return cls._ends_with_brace(node.contents)
         return not isinstance(node, (Argument, Template)) and node.endswith("}")
 
@@ -511,10 +505,11 @@ class Template(Node):
 
         *name* and *value* can be anything parsable by
         :func:`.utils.parse_anything`; pipes and equal signs are automatically
-        escaped from *value* when appropriate. This is only done in text, italics,
-        bold, and links. A pipe in a tag or in a table still ends the parameter on the
-        wiki, and all other markup in *value* works as usual. So escape a text first if
-        it comes from somewhere else, like the title of a web page.
+        escaped from *value* when appropriate. This is only done in text, links,
+        italics, bold, and the contents of HTML tags like ``<b>``. A pipe in an
+        attribute of a tag or in a table still ends the parameter on the wiki, and all
+        other markup in *value* works as usual. So escape a text first if it comes from
+        somewhere else, like the title of a web page.
 
         If *name* is already a parameter in the template, we'll replace its
         value.

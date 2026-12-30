@@ -24,28 +24,39 @@ the source code only. This has several implications:
 
 * MediaWiki first looks for comments, for templates with their parameters, and for
   tags like ``<ref>``. Links and all other tags come after that, when the comments
-  are gone. mwparserfromhell reads everything but italics and bold in one go. So a
-  URL with a comment inside of ``http://`` is not found, nor is ``''`` with one
-  between the ticks, and ``{{foo|<b>a|b</b>}}`` has one parameter here and two on
-  the wiki.
+  are gone. mwparserfromhell reads everything in one go but italics, bold, and the end
+  of HTML tags. So a URL with a comment inside of ``http://`` is not found, nor is
+  ``''`` with one between the ticks. In ``{{foo|<b id="a">b</b>}}``, the equal sign
+  belongs to the tag here and ends the name of a parameter on the wiki. This is so for
+  all tags, also for those without an end.
 
 * A ``>`` between quotes does not end a tag. On the wiki, ``<ref name="a>b">``
   ends after the ``a``.
 
 * Markup that is nested very deeply is treated as plain text, such as what is in a
-  hundred tags or in 33 to 50 templates, one inside of the other.
+  hundred tags like ``<ref>`` or in 33 to 50 templates, one inside of the other.
 
 * The contents of tags with a syntax of their own, like ``<gallery>``, are not
   parsed, so links in them are not found. The contents of ``<includeonly>``,
   ``<noinclude>``, and ``<onlyinclude>`` always are, although MediaWiki leaves out
   some of them, depending on whether the page is shown or transcluded.
 
+* HTML tags are read with the rules of MediaWiki, which are those of HTML. If the end
+  tag is missing, a tag like ``<b>`` goes on to the end of what it is in, such as the
+  text, a template parameter, a table cell, or another tag. ``<span>`` also ends with
+  its paragraph, for example. On the wiki, formatting can go on even after that. Here,
+  a tag ends in front of the next heading at the latest, so that ``get_sections()``
+  finds all sections. An end tag without a start tag is a ``Tag`` without contents. But
+  a table without a ``|}`` is plain text.
+
 * When different syntax elements cross over each other, as in
-  ``<b>[[Hello|Hello</b>, world!]]``, the parser gets confused because this cannot
-  be represented by an ordinary syntax tree. Instead, the parser will treat the
-  first syntax construct as plain text. In this case, only the link would be
-  properly parsed. Tags like ``<ref>`` are an exception: they always end at the
-  first ``</ref>``, because MediaWiki cuts them out before anything else.
+  ``<b>foo<i>bar</b>baz</i>``, this cannot be represented by an ordinary syntax tree.
+  Instead, formatting is split, like in the HTML of MediaWiki. So there are two tags for
+  italics here: one with ``bar`` in the bold one, and another one with ``baz`` after it.
+  The first one has no end in the text, and the second one no start. An end tag in a
+  link, as in ``<b>[[Hello|Hello</b>, world!]]``, ends the tag after the link. With
+  templates and links that cross over each other, as in ``{{foo|[[bar}}]]``, only one of
+  them is parsed, and the other one is plain text.
 
   A future version of mwparserfromhell may include multiple parsing modes to
   get around this restriction more sensibly.
@@ -53,11 +64,9 @@ the source code only. This has several implications:
 * ``''`` and ``'''`` never get in the way of other syntax elements. Each line is
   read with the rules of MediaWiki, so italics and bold without an end go on to the
   end of the line, or of the template parameter, table cell, or wikilink they are in.
-  MediaWiki also lets them overlap, as in ``''foo'''bar''baz'''``, and start or end
-  inside of a tag or an external link. A tree cannot do that, so ``baz`` is not bold
-  here. In ``<b>''Hello</b>, world!''``, ``world`` is not in italics, and in
-  ``''Hello <b>big'' world</b>!`` it is. An empty tag stands for the ticks that are
-  left over. Do not remove it, because on the wiki these ticks still end something.
+  If they overlap with each other, with a tag, or with an external link, they are split.
+  An empty tag stands for ticks that are left over. Do not remove it, because on the
+  wiki these ticks still end something.
 
   If you are not interested in text formatting, you may pass
   *skip_style_tags=True* to ``mwparserfromhell.parse()``. This treats ``''``

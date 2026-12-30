@@ -63,8 +63,12 @@ PyObject *TagOpenClose;
 PyObject *TagCloseClose;
 
 PyObject *str_text;
-PyObject *str_wiki_markup;
+PyObject *str_continued;
+PyObject *str_implicit;
+PyObject *str_invalid;
+PyObject *str_padding;
 PyObject *str_suppress_space;
+PyObject *str_wiki_markup;
 
 PyObject *str_empty;
 PyObject *str_tag_b;
@@ -121,8 +125,12 @@ load_tokens_from_module(PyObject *module)
     TagCloseClose = PyObject_GetAttrString(module, "TagCloseClose");
 
     str_text = PyUnicode_InternFromString("text");
-    str_wiki_markup = PyUnicode_InternFromString("wiki_markup");
+    str_continued = PyUnicode_InternFromString("continued");
+    str_implicit = PyUnicode_InternFromString("implicit");
+    str_invalid = PyUnicode_InternFromString("invalid");
+    str_padding = PyUnicode_InternFromString("padding");
     str_suppress_space = PyUnicode_InternFromString("suppress_space");
+    str_wiki_markup = PyUnicode_InternFromString("wiki_markup");
 
     str_empty = PyUnicode_InternFromString("");
     str_tag_b = PyUnicode_InternFromString("b");
@@ -147,4 +155,13 @@ create_token(PyObject *class, PyObject *name, PyObject *value)
         Py_CLEAR(token);
     }
     return token;
+}
+
+/*
+    Return the text of a token, without a new reference to it.
+*/
+PyObject *
+get_text(PyObject *token)
+{
+    return PyDict_GetItemWithError(token, str_text);
 }

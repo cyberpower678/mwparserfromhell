@@ -26,8 +26,36 @@ SOFTWARE.
 
 /* This file should be kept up to date with mwparserfromhell/definitions.py. */
 
-/* is_single() returns more than this for the tags that can have an end tag too. */
-#define NUM_SINGLE_ONLY 6
+/* What is_paired_html() returns: a number for each tag, in the order of these lists. */
+// clang-format off
+enum {
+    NOT_HTML,
+
+    /* HTML_FORMATTING */
+    HTML_B, HTML_BIG, HTML_CODE, HTML_EM, HTML_FONT, HTML_I, HTML_S, HTML_SMALL,
+    HTML_STRIKE, HTML_STRONG, HTML_TT, HTML_U,
+
+    /* HTML_INLINE */
+    HTML_ABBR, HTML_BDI, HTML_BDO, HTML_CITE, HTML_DATA, HTML_DEL, HTML_DFN, HTML_INS,
+    HTML_KBD, HTML_MARK, HTML_Q, HTML_RB, HTML_RP, HTML_RT, HTML_RTC, HTML_RUBY,
+    HTML_SAMP, HTML_SPAN, HTML_SUB, HTML_SUP, HTML_TIME, HTML_VAR,
+
+    /* HTML_BLOCKS */
+    HTML_BLOCKQUOTE, HTML_CAPTION, HTML_CENTER, HTML_DIV, HTML_DL, HTML_H1, HTML_H2,
+    HTML_H3, HTML_H4, HTML_H5, HTML_H6, HTML_OL, HTML_P, HTML_TABLE, HTML_UL,
+
+    /* HTML_OPTIONAL */
+    HTML_DD, HTML_DT, HTML_LI, HTML_TD, HTML_TH, HTML_TR,
+
+    HTML_END
+};
+// clang-format on
+
+/* The first one of each list */
+#define HTML_FIRST_FORMATTING HTML_B
+#define HTML_FIRST_INLINE     HTML_ABBR
+#define HTML_FIRST_BLOCK      HTML_BLOCKQUOTE
+#define HTML_FIRST_OPTIONAL   HTML_DD
 
 /* Functions */
 
@@ -36,6 +64,8 @@ int is_separate(PyObject *);
 int is_end_tag(const TokenizerInput *, Py_ssize_t, int);
 int is_single(PyObject *);
 int is_single_only(PyObject *);
+int is_paired_html(PyObject *, Py_ssize_t, Py_ssize_t);
+int is_inclusion(PyObject *);
 int is_scheme(PyObject *, int);
 int is_parser_function(const char *, const char *);
 

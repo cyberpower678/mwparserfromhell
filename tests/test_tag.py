@@ -68,6 +68,10 @@ def test_str():
     node7 = Tag(wraptext("br"), self_closing=True, invalid=True, padding=" ")
     node8 = Tag(wraptext("hr"), wiki_markup="----", self_closing=True)
     node9 = Tag(wraptext("i"), wraptext("italics!"), wiki_markup="''")
+    node10 = Tag(wraptext("b"), wraptext("foo"), implicit=True)
+    node11 = Tag(wraptext("b"), wraptext("foo"), continued=True)
+    node12 = Tag(wraptext("b"), wraptext("foo"), implicit=True, continued=True)
+    node13 = Tag(wraptext("i"), wraptext("foo"), wiki_markup="''", continued=True)
 
     assert "<ref></ref>" == str(node1)
     assert '<span style="color: red;">foo</span>' == str(node2)
@@ -78,6 +82,10 @@ def test_str():
     assert "</br />" == str(node7)
     assert "----" == str(node8)
     assert "''italics!''" == str(node9)
+    assert "<b>foo" == str(node10)
+    assert "foo</b>" == str(node11)
+    assert "foo" == str(node12)
+    assert "foo''" == str(node13)
 
 
 def test_children():
@@ -113,6 +121,40 @@ def test_children():
         next(gen2)
     with pytest.raises(StopIteration):
         next(gen3)
+
+
+def test_children_of_halves():
+    """a name that is not in the text is no child, so nothing can be replaced in it"""
+    code = parse("<b>c<div>d</b></div>")
+    start, end = code.filter_tags(matches=lambda node: node.tag == "b")
+    assert ["b", "c"] == list(start.__children__())
+    assert ["d", "b"] == list(end.__children__())
+    code = parse("<small>small")
+    code.replace("small", "big")
+    assert "<big>big" == code
+    # It is the same with attributes
+    code = parse("<b c=d>e<div>f</b></div>")
+    end = code.filter_tags(matches=lambda node: node.continued)[0]
+    assert [] == end.attributes
+    end.add("g", "{{h}}")
+    assert "<b c=d>e<div>f</b></div>" == code
+    assert [] == code.filter_templates()
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("<b>a", ["<", "b", ">", "a"]),
+        ("''a", ["<", "i", ">", "a"]),
+        ("a</b>", ["a", "</", "b", ">"]),
+        ("<b>a<i>b</b>c</i>", ["<", "b", ">", "a", "<", "i", ">", "b", "</", "b", ">"]),
+        # A cell has no end either, but it is always there
+        ("{|\n|a\n|}", ["<", "table", ">", "<", "td", ">", "a\\n", "</", "td", ">"]),
+    ],
+)
+def test_tree_of_parts(text, expected):
+    """a part of a tag is shown without the start or end that it does not have"""
+    assert expected == parse(text).get_tree().split()[: len(expected)]
 
 
 def test_strip():
@@ -215,6 +257,26 @@ def test_wiki_markup():
 
 
 @pytest.mark.parametrize(
+    "text, markup, expected",
+    [
+        # All parts of a tag get a start and an end
+        ("''a'''b''c''' d", None, "''a<b>b</b>''<b>c</b> d"),
+        ("<b>a<div>b</b>c</div> d", "'''", "'''a'''<div>'''b'''c</div> d"),
+        ("'''a", None, "<b>a</b>"),
+        ("<b>a", "'''", "'''a'''"),
+        # Other ticks are at the same places
+        ("''a'''b''c''' d", "''", "''a''b''c'' d"),
+    ],
+)
+def test_wiki_markup_of_split_tag(text, markup, expected):
+    """test that all parts of bold can be written in another way"""
+    code = parse(text)
+    for node in code.filter_tags(matches=lambda node: node.tag == "b"):
+        node.wiki_markup = markup
+    assert expected == code
+
+
+@pytest.mark.parametrize(
     "text, tag, markup, expected",
     [
         # Both halves are the same
@@ -253,6 +315,16 @@ def test_self_closing():
     node.self_closing = False
     assert node.self_closing is False
     assert "<ref>foobar</ref>" == node
+    # It gets an end tag together with its contents
+    code = parse("<ul><li>a</ul>")
+    node = code.filter_tags()[1]
+    node.self_closing, node.contents = False, "b"
+    assert node.implicit is False
+    assert "<ul><li>b</li>a</ul>" == code
+    # Nothing changes if it had some already
+    node = parse("<b>a").filter_tags()[0]
+    node.self_closing = False
+    assert "<b>a" == node
 
 
 def test_invalid():
@@ -277,6 +349,34 @@ def test_implicit():
     node.implicit = False
     assert node.implicit is False
     assert "<br/>" == node
+
+
+def test_implicit_end():
+    """a tag without an end tag should get one if it is no longer implicit"""
+    code = parse("<small>a\n==b==\nc")
+    node = code.filter_tags()[0]
+    assert node.implicit is True
+    assert node.self_closing is False
+    assert "a" == node.contents
+    assert "small" == node.closing_tag
+    node.implicit = False
+    assert "<small>a</small>\n==b==\nc" == code
+
+
+def test_continued():
+    """test getter/setter for the continued attribute"""
+    code = parse("''a'''b''c''' <b>d<div>e</b></div>")
+    nodes = code.filter_tags(matches=lambda node: node.tag == "b")
+    assert [False, True, False, True] == [node.continued for node in nodes]
+    assert ["b", "c", "d", "e"] == [node.contents for node in nodes]
+    assert ["'''", "'''", None, None] == [node.wiki_markup for node in nodes]
+    ends = [node.closing_wiki_markup for node in nodes]
+    assert [None, "'''", None, None] == ends
+    assert [False, False, True, False] == [node.implicit for node in nodes]
+    nodes[1].continued = nodes[3].continued = False
+    assert "''a'''b'''''c''' <b>d<div><b>e</b></div>" == code
+    nodes[1].continued = nodes[3].continued = True
+    assert "''a'''b''c''' <b>d<div>e</b></div>" == code
 
 
 def test_padding():

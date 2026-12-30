@@ -34,6 +34,10 @@ from dataclasses import dataclass
 import pytest
 
 from mwparserfromhell.definitions import (
+    HTML_BLOCKS,
+    HTML_FORMATTING,
+    HTML_INLINE,
+    HTML_OPTIONAL,
     INVISIBLE_TAGS,
     PARSER_BLACKLIST,
     PARSER_FUNCTIONS,
@@ -43,6 +47,7 @@ from mwparserfromhell.definitions import (
 )
 from mwparserfromhell.parser import contexts, tokens
 from mwparserfromhell.parser.builder import Builder
+from mwparserfromhell.parser.errors import ParserError
 from mwparserfromhell.parser.tokenizer import Tokenizer as PyTokenizer
 
 try:
@@ -236,9 +241,9 @@ def test_many_nested_braces(tokenizer, braces, count):
     [
         ("{{{" * 90 + "<b>" * 80, "</b>" * 80 + "}}}" * 90),
         ("<b>" * 80 + "{{" * 90, "}}b" * 90 + "</b>" * 80),
-        ("<li>" * 80 + "{{" * 90, "}}b" * 90 + "</li>" * 80),
+        ("<c>" * 80 + "{{" * 90, "}}b" * 90 + "</c>" * 80),
     ],
-    ids=["tags inside of braces", "braces inside of tags", "braces inside of a list"],
+    ids=["tags inside of braces", "braces inside of tags", "braces in unknown tags"],
 )
 def test_many_nested_braces_and_tags(tokenizer, start, end):
     """tags and braces together are not nested any deeper either"""
@@ -255,6 +260,9 @@ def test_many_nested_braces_and_tags(tokenizer, start, end):
         ("", "'''a"),
         (";", ":a"),
         ("a", "<!--b-->'''"),
+        ("", "<foo>"),
+        ("", "<foo></b>"),
+        ("", "{{a|<foo>b}}"),
     ],
     ids=[
         "ends without a right angle in a raw tag",
@@ -263,6 +271,9 @@ def test_many_nested_braces_and_tags(tokenizer, start, end):
         "ticks on one line",
         "colons after a term",
         "ticks after comments",
+        "tags without an end tag",
+        "tags without an end tag before other end tags",
+        "tags without an end tag in templates",
     ],
 )
 def test_time_is_proportional(tokenizer, start, repeated):
@@ -271,6 +282,23 @@ def test_time_is_proportional(tokenizer, start, repeated):
     """
     short, long = (start + repeated * count for count in (50, 800))
     assert _shortest_time(tokenizer, long) < 64 * _shortest_time(tokenizer, short)
+
+
+@_both_tokenizers
+def test_long_tag_name(tokenizer):
+    """the name of a tag is not read in full again at each ``<`` that is in the tag"""
+    names = HTML_FORMATTING + HTML_INLINE + HTML_BLOCKS + HTML_OPTIONAL + SINGLE
+    assert 10 == max(map(len, names))  # Longer ones would not be recognized there
+    short, long = (f"<{'x' * count} {'<' * count}>" for count in (1000, 16000))
+    assert _shortest_time(tokenizer, long) < 64 * _shortest_time(tokenizer, short)
+
+
+@_both_tokenizers
+def test_start_in_tag(tokenizer):
+    """an end tag is an error if parsing starts in a tag that is not in the text"""
+    for text in ("a</b>", "a</b>c", "<b>a</b>", "</b>"):
+        with pytest.raises(ParserError):
+            tokenizer().tokenize(text, contexts.TAG_BODY)
 
 
 @_both_tokenizers
@@ -352,8 +380,31 @@ def test_c_tokenizer_uses_c():
 def test_same_depth_with_invalid_link():
     """a link that is text does not count for how deep something is nested"""
     assert CTokenizer is not None
-    text = "<b>" * 95 + "{{a|<li>[[<]]</li>}}" + "</b>" * 95
+    text = "<c>" * 95 + "{{a|<d>[[<]]</d>}}" + "</c>" * 95
     assert CTokenizer().tokenize(text) == PyTokenizer().tokenize(text)
+
+
+@pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
+@pytest.mark.parametrize(
+    "start, end",
+    [
+        ("", ""),
+        ("<ref>", "</ref>"),
+        ("b=\n== {{b}} == ", " ==\n"),
+        ("\n{| a=", "\n|b\n|}"),
+        ("\n{|\n|- a=", "\n|b\n|}"),
+        ("\n{|\n| a=", " |b\n|}"),
+    ],
+    ids=["a parameter", "a tag", "a heading", "a table", "a row", "a cell"],
+)
+def test_same_depth_in_c(start, end):
+    """both tokenizers know how deep something in other braces is nested"""
+    assert CTokenizer is not None
+    for around in range(3):
+        for count in range(30, 34):
+            text = start + "{{a|" * count + "b" + "}}" * count + end
+            text = "[[a|" * around + "{{{{a|" + text + "}}c}}" + "]]" * around
+            assert CTokenizer().tokenize(text) == PyTokenizer().tokenize(text)
 
 
 @pytest.mark.skipif(CTokenizer is None, reason="CTokenizer not available")
@@ -361,50 +412,19 @@ def test_same_definitions():
     """both tokenizers know the same tags and URI schemes"""
     assert CTokenizer is not None
     texts = []
-    # A name with a NUL is another one, even if one of its letters is not ASCII
-    others = ("b", "unknown", "br\0", "math\0", "ref\0", "lin\u212a\0")
-    for tag in (*PARSER_BLACKLIST, *INVISIBLE_TAGS, *SEPARATE_TAGS, *SINGLE, *others):
+    # A name with a NUL is another one, even if one of its letters is not ASCII. Only
+    # the Kelvin sign can be one. Its small letter is a "k", as in MediaWiki
+    others = ("unknown", "br\0", "math\0", "ref\0", "lin\u212a\0", "mar\u212a")
+    html = (*HTML_FORMATTING, *HTML_INLINE, *HTML_BLOCKS, *HTML_OPTIONAL)
+    others = (*PARSER_BLACKLIST, *INVISIBLE_TAGS, *SEPARATE_TAGS, *SINGLE, *others)
+    for tag in (*html, *others):
         texts.append(f"<{tag}>''a''<{tag}>{{{{b}}}}</{tag}> </{tag}>")
+        texts.append(f"<b>a<{tag}>b</b>c</{tag}> <p><{tag}>a\n\n<{tag}>b</p>c")
+        texts += [f"<{tag}>a<{other}>b</{tag}>c</{other}>" for other in html]
     for scheme in (*URI_SCHEMES, "unknown"):
         texts.append(f"{scheme}:a {scheme}://b [{scheme}:c d] [{scheme}://e f]")
     for text in texts:
         assert PyTokenizer().tokenize(text) == CTokenizer().tokenize(text)
-
-
-@_both_tokenizers
-def test_many_tags_without_end(tokenizer):
-    """any number of tags may have no end tag, but an end tag looks back only so far"""
-    result = tokenizer().tokenize("<li>{{a}}" * 1000 + "</td>")
-    assert result.count(tokens.TagCloseSelfclose(padding="", implicit=True)) == 1000
-    assert result.count(tokens.TemplateOpen()) == 1000
-    for count, closed in (99, True), (100, False):
-        result = tokenizer().tokenize("<td>" + "<li>" * count + "</td>")
-        assert (tokens.TagCloseClose() in result) is closed
-
-
-@_both_tokenizers
-def test_many_nested_tags(tokenizer):
-    """tags whose end tag is optional must not be nested deeper than others"""
-    pairs = ("<li>", "</li>"), ("<td><li>", "</li></td>"), ("<b><li>", "</li></b>")
-    for start, end in pairs:
-        depth = deepest = 0
-        for token in tokenizer().tokenize(start * 200 + end * 200):
-            if isinstance(token, tokens.TagOpenOpen):
-                depth += 1
-                deepest = max(depth, deepest)
-            elif isinstance(token, (tokens.TagCloseClose, tokens.TagCloseSelfclose)):
-                depth -= 1
-        assert deepest == 99
-
-
-@_both_tokenizers
-def test_tags_after_open_tags(tokenizer):
-    """tags whose end tag is optional are the same after many open tags, where they
-    are read many times, first at the maximum depth"""
-    text = "<table><tr><td class=a>{{b|c=d}}</td></tr></table><ul><li>{{e|f}}</li></ul>"
-    expected = tokenizer().tokenize(text)
-    for count in (90, 94, 95, 96, 97):
-        assert tokenizer().tokenize("<small>" * count + text)[1:] == expected
 
 
 @_both_tokenizers
@@ -597,6 +617,8 @@ def test_out_of_memory():
         check("=''a'''")
         # Ticks and colons can be tags or a part of the text next to them
         check(";a:''b:'''c''''''d\\n''''<b>'''''e</b>:")
+        # Tags, italics, and bold that are split or have no end
+        check("<b>a<i>b</b>c</i></s >''d'''e''f'''[[g|</b>]]<span>h\\n\\n;;i:j")
         # Names that are not ASCII need memory to be compared
         check("''<\\u00e4>b</\\u00c4>")
         # Too long for a new buffer, so it has to grow
@@ -659,6 +681,7 @@ def test_no_leak_out_of_memory():
         check("</br>")
         check("<pre>a</b></pre>")
         check(";a:''b'''c\\n''<ref>''d</ref >e:")
+        check("<b>a<i></b ></u >''[[b|</i>]]")
         """
     )
     result = subprocess.run(
@@ -693,7 +716,7 @@ def test_usable_after_interrupt():
         with pytest.raises(Interrupt):
             signal.setitimer(signal.ITIMER_REAL, 0.02)
             while True:
-                tokenizer.tokenize("<b>a " * 4000)
+                tokenizer.tokenize("<foo>a " * 4000 + "</foo>")
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, handler)

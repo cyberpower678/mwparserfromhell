@@ -32,6 +32,8 @@ from __future__ import annotations
 
 __all__ = [
     "get_html_tag",
+    "is_inclusion",
+    "is_paired_html",
     "is_parsable",
     "is_parser_function",
     "is_scheme",
@@ -116,6 +118,71 @@ SEPARATE_TAGS = ["indicator", "poem", "ref", "references"]
 SINGLE_ONLY = ["br", "wbr", "hr", "meta", "link", "img"]
 SINGLE = SINGLE_ONLY + ["li", "dt", "dd", "th", "td", "tr"]
 
+# These say what is transcluded. MediaWiki cuts them out before it looks at HTML tags
+INCLUSION_TAGS = ["includeonly", "noinclude", "onlyinclude"]
+
+# All other HTML tags in wikicode, sorted by the rules for where they end. Formatting
+# goes on after the end of what it starts in, and inline tags do not. Neither can end a
+# block. The last ones are blocks that have no contents here without an end tag.
+HTML_FORMATTING = [
+    "b",
+    "big",
+    "code",
+    "em",
+    "font",
+    "i",
+    "s",
+    "small",
+    "strike",
+    "strong",
+    "tt",
+    "u",
+]
+HTML_INLINE = [
+    "abbr",
+    "bdi",
+    "bdo",
+    "cite",
+    "data",
+    "del",
+    "dfn",
+    "ins",
+    "kbd",
+    "mark",
+    "q",
+    "rb",
+    "rp",
+    "rt",
+    "rtc",
+    "ruby",
+    "samp",
+    "span",
+    "sub",
+    "sup",
+    "time",
+    "var",
+]
+HTML_BLOCKS = [
+    "blockquote",
+    "caption",
+    "center",
+    "div",
+    "dl",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ol",
+    "p",
+    "table",
+    "ul",
+]
+HTML_OPTIONAL = ["dd", "dt", "li", "td", "th", "tr"]
+
+_HTML = frozenset(HTML_FORMATTING + HTML_INLINE + HTML_BLOCKS + HTML_OPTIONAL)
+
 MARKUP_TO_HTML = {
     "#": "li",
     "*": "li",
@@ -180,6 +247,19 @@ def is_single(tag: str) -> bool:
 def is_single_only(tag: str) -> bool:
     """Return whether or not the given *tag* must exist without a close tag."""
     return tag.lower() in SINGLE_ONLY
+
+
+def is_paired_html(tag: str) -> bool:
+    """Return whether the given *tag* is an HTML tag that can have a close tag.
+
+    Where it ends is only known after everything else, such as templates and links.
+    """
+    return tag.lower() in _HTML
+
+
+def is_inclusion(tag: str) -> bool:
+    """Return whether the given *tag* is one like ``<includeonly>``."""
+    return tag.lower() in INCLUSION_TAGS
 
 
 def is_scheme(scheme: str, slashes: bool = True) -> bool:

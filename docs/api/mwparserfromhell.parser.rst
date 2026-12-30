@@ -29,6 +29,13 @@ parser Package
     :members:
     :undoc-members:
 
+:mod:`tags` Module
+------------------
+
+.. automodule:: mwparserfromhell.parser.tags
+    :members:
+    :undoc-members:
+
 :mod:`tokenizer` Module
 -----------------------
 

@@ -38,7 +38,7 @@ from .nodes import (
     Text,
     Wikilink,
 )
-from .nodes.tag import is_open_style
+from .nodes.tag import is_incomplete
 from .smart_list import SmartList
 from .smart_list.list_proxy import ListProxy
 from .string_mixin import StringMixIn
@@ -322,8 +322,8 @@ class Wikicode(StringMixIn):
                     contexts.extend(context.get(stop).__children__())
         if not results and not recursive:
             raise ValueError(obj)
-        if recursive and (not results or any(map(is_open_style, obj.nodes))):
-            # Italics without an end can be a part of others in another place
+        if recursive and (not results or any(map(is_incomplete, obj.nodes))):
+            # A tag without an end can be a part of a whole one in another place
             results = [(False, self, slice(0, len(self.nodes)))]
         return results
 

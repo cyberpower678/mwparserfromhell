@@ -13,7 +13,20 @@ Existing code can notice some of these changes:
   or link they are in. ``strip_code()`` leaves out such ticks, and filters with
   ``recursive=False`` do not find what follows them, because it is in the ``Tag``.
   Its ``closing_wiki_markup`` is ``None``, and it can be empty.
-- A pipe or an equals sign in italics or bold separates parameters.
+- HTML tags like ``<b>`` are read with the rules of MediaWiki too, after everything
+  else. Without an end tag, they are ``Tag`` nodes that go on to the end of what they
+  are in, or to the next heading. ``implicit`` is ``True`` for these, which now also
+  matters for a tag with contents. To remove such a tag is to remove all of that, and
+  filters with ``recursive=False`` do not find what is in it. An end tag without a
+  start tag is a ``Tag`` with ``invalid`` set. ``strip_code()`` leaves out these tags,
+  but not what is in them.
+- Tags around a large part of a page are found more often, even if something in them is
+  broken. ``get_sections()`` does not find the headings in them.
+- A pipe or an equals sign in italics, bold, or such a tag separates parameters, so
+  ``{{foo|<b>a|b</b>}}`` has two of them.
+- Italics, bold, and tags like ``<b>`` that overlap with something are split. The parts
+  after the first one have the new attribute ``continued``, and no start in the text.
+- A line like ``== foo ==`` in the value of a template parameter is a ``Heading``.
 - A comment without an end is a ``Comment`` that holds the rest of the page.
   Nothing in it is found, and to remove it is to remove all of that.
 - Tags like ``<li>`` and ``<td>`` without an end tag are ``Tag`` nodes, and what
@@ -185,11 +198,22 @@ All changes:
 - Fix lines with an apostrophe before or after italics or bold, and italics and
   bold that overlap or have no end, being read in another way than by MediaWiki.
   (#40, #353)
+- Fix HTML tags that cross each other or have no end being read as text, and pipes,
+  links, headings, and table cells in tags being hidden by them. (#40)
+- Fix an HTML tag with a quote that is not closed going on over other tags. As in
+  MediaWiki, no HTML tag can have a ``<`` in it.
+- Fix a start tag ending with a comment that is in it.
+- Fix only one colon ending a term if there are several ``;`` at the start of the
+  line. (#40)
 - Fix external links going on after ``&lt;`` and ``&gt;``, and those without brackets
   after ``&nbsp;``. (#40)
+- Fix table cells losing the text before a pipe if there is a link in it.
+- ``get_tree()`` leaves out the start or end of a tag if it is not in the text.
+- Speed up parsing pages with many tags that have no end tag.
 - Fix ``''`` in the title of a wikilink, or in the name of a template or argument,
   being read as italics. It is a part of the name there.
-- ``Template.add()`` escapes pipes and equals signs in italics and bold too.
+- ``Template.add()`` escapes pipes and equals signs in italics, bold, and HTML tags
+  too.
 - Fix lines with text after the last equals sign being treated as headings.
   (#55)
 - Fix tables after colons being treated as text, and the same for lists,

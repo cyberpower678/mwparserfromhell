@@ -655,6 +655,63 @@ def test_comment(builder, test, valid):
             ],
             wrap([Tag(wraptext("i"), wraptext("italic text"), wiki_markup="''")]),
         ),
+        # ''italic text
+        (
+            [
+                tokens.TagOpenOpen(wiki_markup="''"),
+                tokens.Text(text="i"),
+                tokens.TagCloseOpen(),
+                tokens.Text(text="italic text"),
+                tokens.TagOpenClose(wiki_markup=""),
+                tokens.Text(text="i"),
+                tokens.TagCloseClose(),
+            ],
+            wrap(
+                [
+                    Tag(
+                        wraptext("i"),
+                        wraptext("italic text"),
+                        wiki_markup="''",
+                        closing_wiki_markup="",
+                    )
+                ]
+            ),
+        ),
+        # <b>bold text
+        (
+            [
+                tokens.TagOpenOpen(),
+                tokens.Text(text="b"),
+                tokens.TagCloseOpen(padding=""),
+                tokens.Text(text="bold text"),
+                tokens.TagOpenClose(implicit=True),
+                tokens.Text(text="b"),
+                tokens.TagCloseClose(),
+            ],
+            wrap([Tag(wraptext("b"), wraptext("bold text"), implicit=True)]),
+        ),
+        # bold text</b>
+        (
+            [
+                tokens.TagOpenOpen(continued=True),
+                tokens.Text(text="b"),
+                tokens.TagCloseOpen(),
+                tokens.Text(text="bold text"),
+                tokens.TagOpenClose(),
+                tokens.Text(text="b"),
+                tokens.TagCloseClose(),
+            ],
+            wrap([Tag(wraptext("b"), wraptext("bold text"), continued=True)]),
+        ),
+        # </b>
+        (
+            [
+                tokens.TagOpenOpen(invalid=True),
+                tokens.Text(text="b"),
+                tokens.TagCloseSelfclose(padding="", implicit=True),
+            ],
+            wrap([Tag(wraptext("b"), self_closing=True, invalid=True, implicit=True)]),
+        ),
         # * bullet
         (
             [

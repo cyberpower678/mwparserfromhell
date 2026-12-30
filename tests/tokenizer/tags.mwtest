@@ -153,9 +153,9 @@ output: [TagOpenOpen(), Text(text="ref"), TagAttrStart(pad_first=" ", pad_before
 ---
 
 name:   nested_tag_selfclosing
-label:  a tag nested within the attributes of another; outer tag implicitly self-closing
+label:  a tag nested within the attributes of another, which has no end then
 input:  "<li <b></b></li>"
-output: [TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="</li"), TagCloseSelfclose(padding="", implicit=True)]
+output: [Text(text="<li "), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenOpen(invalid=True), Text(text="li"), TagCloseSelfclose(padding="", implicit=True)]
 
 ---
 
@@ -421,7 +421,7 @@ output: [Text(text="junk <ref>bar</ref")]
 name:   incomplete_open_text_wrong_close
 label:  incomplete tags: an open tag, text, wrong close
 input:  "junk <ref>bar</span>"
-output: [Text(text="junk <ref>bar</span>")]
+output: [Text(text="junk <ref>bar"), TagOpenOpen(invalid=True), Text(text="span"), TagCloseSelfclose(padding="", implicit=True)]
 
 ---
 
@@ -449,7 +449,7 @@ output: [Text(text="junk </ref>")]
 name:   incomplete_close_before_italics
 label:  incomplete tags: a close tag that ends at a left angle, before italics
 input:  "<b></<''a'''"
-output: [Text(text="<b></<"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="a'"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="</<"), TagOpenOpen(wiki_markup="''"), Text(text="i"), TagCloseOpen(), Text(text="a'"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -624,7 +624,7 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="f
 name:   separate_close_tag
 label:  a tag whose contents are a text of their own; the close tag of another tag in there
 input:  "<b>foo<ref>bar</b></ref>baz</b>"
-output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="bar</b>"), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="ref"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -687,7 +687,7 @@ output: [Text(text="foo"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(pad
 name:   single_close
 label:  a tag that supports being single; just a close tag
 input:  "foo</li>bar{{baz}}"
-output: [Text(text="foo</li>bar"), TemplateOpen(), Text(text="baz"), TemplateClose()]
+output: [Text(text="foo"), TagOpenOpen(invalid=True), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TemplateOpen(), Text(text="baz"), TemplateClose()]
 
 ---
 
@@ -701,14 +701,14 @@ output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen()
 name:   single_nested
 label:  a tag that supports being single; one inside of the other, with caps and spaces in the close tag
 input:  "<ul><li class=foo>bar<li>baz</li></LI \n>buzz<li></ul>"
-output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="class"), TagAttrEquals(), Text(text="foo"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagOpenClose(), Text(text="LI \n"), TagCloseClose(), Text(text="buzz"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="ul"), TagCloseClose()]
+output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="class"), TagAttrEquals(), Text(text="foo"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagOpenOpen(invalid=True), Text(text="LI"), TagCloseSelfclose(padding=" \n", implicit=True), Text(text="buzz"), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="ul"), TagCloseClose()]
 
 ---
 
 name:   single_open_inside_single
-label:  a tag that supports being single; inside of one with a close tag, it cannot be closed after that
+label:  a tag that supports being single; a close tag in a cell does not end what is outside of it
 input:  "<li>foo<td>bar</li>baz</td>"
-output: [TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="td"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="baz</td>")]
+output: [TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo"), TagOpenOpen(), Text(text="td"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(invalid=True), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="baz"), TagOpenClose(), Text(text="td"), TagCloseClose()]
 
 ---
 
@@ -727,9 +727,9 @@ output: [TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen()
 ---
 
 name:   single_close_outside_tag
-label:  a tag that supports being single; the close tag comes after the end of the tag around it
+label:  a tag that supports being single; the close tag comes after the end of the tag around it, which gets split
 input:  "<b><li>foo</b>bar</li>"
-output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="foo"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="bar</li>")]
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="foo"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="bar"), TagOpenClose(), Text(text="li"), TagCloseClose()]
 
 ---
 
@@ -741,23 +741,23 @@ output: [TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=
 ---
 
 name:   single_inside_attribute
-label:  a tag that supports being single; inside the quoted attributes of another, with and without a close tag
+label:  a tag that supports being single; inside the quoted attributes of another, which is text then
 input:  "<b foo="<li>bar" baz="<li>qux</li>">buzz</b>"
-output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), TagAttrQuote(char="\""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="baz"), TagAttrEquals(), TagAttrQuote(char="\""), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="qux"), TagOpenClose(), Text(text="li"), TagCloseClose(), TagCloseOpen(padding=""), Text(text="buzz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+output: [Text(text="<b foo=\""), TagOpenOpen(), Text(text="li"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar\" baz=\""), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="qux"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\">buzz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
 
 ---
 
 name:   single_inside_incomplete_open
 label:  a tag that supports being single; inside of an open tag, which has no end then
 input:  "<ul\n<li>foo bar</li>\n</ul>"
-output: [Text(text="<ul\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="foo bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n</ul>")]
+output: [Text(text="<ul\n"), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), Text(text="foo bar"), TagOpenClose(), Text(text="li"), TagCloseClose(), Text(text="\n"), TagOpenOpen(invalid=True), Text(text="ul"), TagCloseSelfclose(padding="", implicit=True)]
 
 ---
 
 name:   single_inside_incomplete_attribute
 label:  a tag that supports being single; inside of an attribute without quotes, which has no end then
 input:  "<b foo=<LI>bar baz</LI>>buzz</b>"
-output: [Text(text="<b foo="), TagOpenOpen(), Text(text="LI"), TagCloseOpen(padding=""), Text(text="bar baz"), TagOpenClose(), Text(text="LI"), TagCloseClose(), Text(text=">buzz</b>")]
+output: [Text(text="<b foo="), TagOpenOpen(), Text(text="LI"), TagCloseOpen(padding=""), Text(text="bar baz"), TagOpenClose(), Text(text="LI"), TagCloseClose(), Text(text=">buzz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
 
 ---
 
@@ -916,6 +916,279 @@ output: [TagOpenOpen(), Text(text="éxamplé"), TagCloseOpen(padding=""), TagOpe
 ---
 
 name:   single_nested_selfclosing
-label:  a single (unpaired) tag with a self-closing tag in the middle (see issue #147)
+label:  a single (unpaired) tag with a self-closing tag in the middle, which makes it text (see issue #147)
 input:  "<li a <br/> c>foobar"
-output: [TagOpenOpen(), Text(text="li"), TagAttrStart(pad_first=" ", pad_after_eq="", pad_before_eq=" "), Text(text="a"), TagAttrStart(pad_first="", pad_after_eq="", pad_before_eq=" "), TagOpenOpen(), Text(text="br"), TagCloseSelfclose(padding=""), TagAttrStart(pad_first="", pad_after_eq="", pad_before_eq=""), Text(text="c"), TagCloseSelfclose(padding="", implicit=True), Text(text="foobar")]
+output: [Text(text="<li a "), TagOpenOpen(), Text(text="br"), TagCloseSelfclose(padding=""), Text(text=" c>foobar")]
+
+---
+
+name:   open_to_end
+label:  a tag without an end goes on to the end of the text
+input:  "foo<small>bar[[baz]]"
+output: [Text(text="foo"), TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), Text(text="bar"), WikilinkOpen(), Text(text="baz"), WikilinkClose(), TagOpenClose(implicit=True), Text(text="small"), TagCloseClose()]
+
+---
+
+name:   open_with_attributes
+label:  a tag without an end that has attributes and padding
+input:  "<font color="red" >foo"
+output: [TagOpenOpen(), Text(text="font"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="color"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="red"), TagCloseOpen(padding=" "), Text(text="foo"), TagOpenClose(implicit=True), Text(text="font"), TagCloseClose()]
+
+---
+
+name:   open_in_parameter
+label:  a tag without an end ends with the parameter it is in
+input:  "{{foo|<b>bar|baz}}spam"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TemplateParamSeparator(), Text(text="baz"), TemplateClose(), Text(text="spam")]
+
+---
+
+name:   open_in_cell
+label:  a tag without an end ends with the cell it is in
+input:  "{|\n| <small>foo || bar\n|}"
+output: [TagOpenOpen(wiki_markup="{|"), Text(text="table"), TagCloseOpen(padding="\n"), TagOpenOpen(wiki_markup="|"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" "), TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), Text(text="foo "), TagOpenClose(implicit=True), Text(text="small"), TagCloseClose(), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenOpen(wiki_markup="||"), Text(text="td"), TagCloseOpen(padding=""), Text(text=" bar\n"), TagOpenClose(wiki_markup=""), Text(text="td"), TagCloseClose(), TagOpenClose(wiki_markup="|}"), Text(text="table"), TagCloseClose()]
+
+---
+
+name:   open_before_heading
+label:  a tag without an end ends in front of a heading
+input:  "<div>foo\n==bar==\nbaz"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), Text(text="\n"), HeadingStart(level=2), Text(text="bar"), HeadingEnd(), Text(text="\nbaz")]
+
+---
+
+name:   heading_inside
+label:  a heading inside of a tag that ends after it
+input:  "<div>foo\n==bar==\nbaz</div>"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo\n"), HeadingStart(level=2), Text(text="bar"), HeadingEnd(), Text(text="\nbaz"), TagOpenClose(), Text(text="div"), TagCloseClose()]
+
+---
+
+name:   open_in_paragraph
+label:  a tag without an end that ends with its paragraph
+input:  "<span>foo\nbar\n \nbaz"
+output: [TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="foo\nbar"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), Text(text="\n \nbaz")]
+
+---
+
+name:   open_in_item
+label:  a tag without an end that ends with its list item
+input:  "*<span>foo\n*bar"
+output: [TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text="bar")]
+
+---
+
+name:   open_before_list
+label:  a tag without an end that ends in front of a list
+input:  "<span>foo\n*bar"
+output: [TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), Text(text="\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text="bar")]
+
+---
+
+name:   open_paragraphs
+label:  paragraphs without an end, which end each other
+input:  "<p>foo<p>bar"
+output: [TagOpenOpen(), Text(text="p"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="p"), TagCloseClose(), TagOpenOpen(), Text(text="p"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="p"), TagCloseClose()]
+
+---
+
+name:   open_nested
+label:  a tag without an end around one of the same name that has one
+input:  "<b>foo<b>bar</b>baz"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   close_only
+label:  a close tag without an open tag, with a space in it
+input:  "foo</div >bar"
+output: [Text(text="foo"), TagOpenOpen(invalid=True), Text(text="div"), TagCloseSelfclose(padding=" ", implicit=True), Text(text="bar")]
+
+---
+
+name:   close_in_other_parameter
+label:  an open tag and a close tag in different parameters
+input:  "{{foo|<b>bar|baz</b>}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TemplateParamSeparator(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True), TemplateClose()]
+
+---
+
+name:   close_in_link
+label:  a close tag in a link ends the tag around it after the link
+input:  "<b>foo[[bar|baz</b>]]spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), WikilinkOpen(), Text(text="bar"), WikilinkSeparator(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True), WikilinkClose(), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   close_after_link
+label:  a tag that starts in a link ends with it
+input:  "[[foo|<b>bar]]baz</b>"
+output: [WikilinkOpen(), Text(text="foo"), WikilinkSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), WikilinkClose(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
+
+---
+
+name:   crossing
+label:  formatting that crosses other formatting is split
+input:  "<b>foo<small>bar</b>baz</small>spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="small"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="small"), TagCloseClose(), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="small"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="small"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   crossing_ends_in_block
+label:  formatting that ends in a block is split at its start
+input:  "<b>foo<div>bar</b>baz</div>spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="div"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   crossing_starts_in_block
+label:  formatting that starts in a block goes on after its end
+input:  "<div>foo<b>bar</div>baz</b>spam"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   crossing_nothing_left
+label:  formatting that starts in a block and ends right after it
+input:  "<div>foo<b>bar</div></b>baz"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz")]
+
+---
+
+name:   crossing_inline
+label:  a tag that is no formatting ends with the formatting around it
+input:  "<b>foo<span>bar</b>baz</span>spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="span"), TagCloseSelfclose(padding="", implicit=True), Text(text="spam")]
+
+---
+
+name:   crossing_inline_in_block
+label:  a close tag in a block does not end what is outside, unless that is formatting
+input:  "<span>foo<div>bar</span>baz</div>spam"
+output: [TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(invalid=True), Text(text="span"), TagCloseSelfclose(padding="", implicit=True), Text(text="baz"), TagOpenClose(), Text(text="div"), TagCloseClose(), Text(text="spam"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose()]
+
+---
+
+name:   crossing_twice
+label:  formatting that is split at two places
+input:  "<b>foo<div>bar</div><ul><li>baz</b></li></ul>spam"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="div"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="ul"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="li"), TagCloseOpen(padding=""), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="li"), TagCloseClose(), TagOpenClose(), Text(text="ul"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   table_in_row
+label:  a table that starts in a row of another one, but not in a cell, ends that one
+input:  "<table><tr><table><td>foo</td></table>bar"
+output: [TagOpenOpen(), Text(text="table"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="tr"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(implicit=True), Text(text="table"), TagCloseClose(), TagOpenOpen(), Text(text="table"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="td"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(), Text(text="td"), TagCloseClose(), TagOpenClose(), Text(text="table"), TagCloseClose(), Text(text="bar")]
+
+---
+
+name:   cells_without_end
+label:  cells without an end have no contents, but end what is open in them
+input:  "<table><tr><td><b>foo<td>bar</table>"
+output: [TagOpenOpen(), Text(text="table"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="tr"), TagCloseSelfclose(padding="", implicit=True), TagOpenOpen(), Text(text="td"), TagCloseSelfclose(padding="", implicit=True), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenOpen(), Text(text="td"), TagCloseSelfclose(padding="", implicit=True), Text(text="bar"), TagOpenClose(), Text(text="table"), TagCloseClose()]
+
+---
+
+name:   crossing_before_start
+label:  formatting that goes on is around formatting that starts after it
+input:  "<div>foo<b>bar</div><i>baz</i></b>spam"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), TagOpenOpen(), Text(text="i"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="spam")]
+
+---
+
+name:   crossing_around_block
+label:  formatting that goes on is around a block that ends before it
+input:  "<div>foo<b>bar</div><div>baz</div>spam</b>"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="div"), TagCloseClose(), Text(text="spam"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   crossing_over_heading
+label:  formatting goes on after a heading if it has an end tag, and the block around it does not
+input:  "<div>foo<b>bar\n==baz==\nspam</b>"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TagOpenClose(implicit=True), Text(text="div"), TagCloseClose(), TagOpenOpen(continued=True), Text(text="b"), TagCloseOpen(), Text(text="\n"), HeadingStart(level=2), Text(text="baz"), HeadingEnd(), Text(text="\nspam"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   less_than_in_attribute
+label:  an HTML tag cannot have a left angle in it, also not in quotes
+input:  "<b foo="bar < baz">spam</b>"
+output: [Text(text="<b foo=\"bar < baz\">spam"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
+
+---
+
+name:   tag_in_unclosed_quote
+label:  a quote without an end ends with the tag, and another tag after it is not in it
+input:  "<b foo="bar>spam</b> <i foo="baz">eggs</i>"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), Text(text="\"bar"), TagCloseOpen(padding=""), Text(text="spam"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text=" "), TagOpenOpen(), Text(text="i"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="baz"), TagCloseOpen(padding=""), Text(text="eggs"), TagOpenClose(), Text(text="i"), TagCloseClose()]
+
+---
+
+name:   tag_after_unfinished_tag
+label:  the open tag has no end in front of the next tag
+input:  "<div class="foo\n<div>bar</div>{{baz}}" spam>"
+output: [Text(text="<div class=\"foo\n"), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="div"), TagCloseClose(), TemplateOpen(), Text(text="baz"), TemplateClose(), Text(text="\" spam>")]
+
+---
+
+name:   comment_in_attribute
+label:  comments and the tags of extensions can be in an attribute
+input:  "<b foo="bar<!-- baz -->" spam=<nowiki>eggs</nowiki>>ham</b>"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="bar"), CommentStart(), Text(text=" baz "), CommentEnd(), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="spam"), TagAttrEquals(), TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="eggs"), TagOpenClose(), Text(text="nowiki"), TagCloseClose(), TagCloseOpen(padding=""), Text(text="ham"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   tag_in_attribute
+label:  a tag of an extension without contents in an attribute
+input:  "<b foo=<ref/> bar>baz</b>"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), TagOpenOpen(), Text(text="ref"), TagCloseSelfclose(padding=""), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="bar"), TagCloseOpen(padding=""), Text(text="baz"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   comment_in_start_tag
+label:  a comment in a start tag does not end it, wherever it is
+input:  "<b <!-- > --> foo="bar"<!-- {{baz}} --> spam>eggs</b>"
+output: [TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq=" ", pad_after_eq=""), CommentStart(), Text(text=" > "), CommentEnd(), TagAttrStart(pad_first="", pad_before_eq="", pad_after_eq=""), Text(text="foo"), TagAttrEquals(), Text(text="\"bar\""), CommentStart(), Text(text=" {{baz}} "), CommentEnd(), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="spam"), TagCloseOpen(padding=""), Text(text="eggs"), TagOpenClose(), Text(text="b"), TagCloseClose()]
+
+---
+
+name:   comment_in_open_tag
+label:  the end of a comment does not end the start tag either if there is nothing else that does
+input:  "<b <!-- foo -->\n==bar=="
+output: [Text(text="<b "), CommentStart(), Text(text=" foo "), CommentEnd(), Text(text="\n"), HeadingStart(level=2), Text(text="bar"), HeadingEnd()]
+
+---
+
+name:   unknown_in_known
+label:  an unknown tag in a known one that ends first is text
+input:  "<code><foo></code> bar <code></foo></code>"
+output: [TagOpenOpen(), Text(text="code"), TagCloseOpen(padding=""), Text(text="<foo>"), TagOpenClose(), Text(text="code"), TagCloseClose(), Text(text=" bar "), TagOpenOpen(), Text(text="code"), TagCloseOpen(padding=""), Text(text="</foo>"), TagOpenClose(), Text(text="code"), TagCloseClose()]
+
+---
+
+name:   known_in_unknown
+label:  a known tag that ends in an unknown one, and one that has no start there
+input:  "<foo><b>bar</b>baz</div></foo>"
+output: [TagOpenOpen(), Text(text="foo"), TagCloseOpen(padding=""), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(), Text(text="b"), TagCloseClose(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="div"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="foo"), TagCloseClose()]
+
+---
+
+name:   known_in_inclusion
+label:  an end tag in a tag that says what is transcluded does not end a tag around it
+input:  "<div>foo<includeonly>bar</div></includeonly>baz</div>"
+output: [TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="foo"), TagOpenOpen(), Text(text="includeonly"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenOpen(invalid=True), Text(text="div"), TagCloseSelfclose(padding="", implicit=True), TagOpenClose(), Text(text="includeonly"), TagCloseClose(), Text(text="baz"), TagOpenClose(), Text(text="div"), TagCloseClose()]
+
+---
+
+name:   open_with_comment
+label:  a blank line in a comment does not end a paragraph, nor does a line end in one end a list item
+input:  "<span>foo<!--\n\n-->bar\n\n*baz<!--\n-->\n<span>spam\neggs"
+output: [TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="foo"), CommentStart(), Text(text="\n\n"), CommentEnd(), Text(text="bar"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), Text(text="\n\n"), TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text="baz"), CommentStart(), Text(text="\n"), CommentEnd(), Text(text="\n"), TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="spam\neggs"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose()]
+
+---
+
+name:   comment_in_item
+label:  a tag after a comment with a line end in it is still in the list item
+input:  "*foo<!--\n--><span>bar\nbaz"
+output: [TagOpenOpen(wiki_markup="*"), Text(text="li"), TagCloseSelfclose(), Text(text="foo"), CommentStart(), Text(text="\n"), CommentEnd(), TagOpenOpen(), Text(text="span"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="span"), TagCloseClose(), Text(text="\nbaz")]

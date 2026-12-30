@@ -25,6 +25,7 @@ SOFTWARE.
 #include "definitions.h"
 #include "styles.h"
 #include "tag_data.h"
+#include "tags.h"
 #include "tok_support.h"
 #include "tokens.h"
 
@@ -47,7 +48,7 @@ static PyObject *Tokenizer_really_parse_external_link(Tokenizer *, int, Textbuff
 static int Tokenizer_parse_entity(Tokenizer *);
 static int Tokenizer_parse_comment(Tokenizer *);
 static int Tokenizer_handle_dl_term(Tokenizer *);
-static int Tokenizer_close_single_tag(Tokenizer *);
+static int Tokenizer_handle_html_end_tag(Tokenizer *);
 static int Tokenizer_parse_tag(Tokenizer *);
 
 /*
@@ -72,6 +73,15 @@ is_marker(Py_UCS4 this)
         }
     }
     return 0;
+}
+
+/*
+    Determine whether the given code point is the marker of a list.
+*/
+static int
+is_list_marker(Py_UCS4 this)
+{
+    return this == '#' || this == '*' || this == ';' || this == ':';
 }
 
 /*
@@ -383,7 +393,7 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
         if (braces == 1) {
             return Tokenizer_emit_text_then_stack(self, "{");
         }
-        nested = self->topstack->nested;
+        nested = self->topstack->deepest;
         if (nested > 10 && self->depth + nested > MAX_DEPTH) {
             // With one more around them, those inside of it would be too deep. Do not
             // try it where there is room either, which could happen again and again.
@@ -401,8 +411,7 @@ Tokenizer_parse_template_or_argument(Tokenizer *self)
             RESET_ROUTE();
             return Tokenizer_handle_no_template(self, braces);
         }
-        self->topstack->nested = Py_MAX(self->topstack->nested, nested + 1);
-        self->topstack->deepest = self->topstack->nested;
+        self->topstack->deepest = Py_MAX(self->topstack->deepest, nested + 1);
         braces -= used;
         if (braces) {
             has_content = 1;
@@ -456,7 +465,7 @@ Tokenizer_handle_template_param(Tokenizer *self)
     } else {
         self->topstack->context |= LC_TEMPLATE_PARAM_KEY;
     }
-    Stack_drop_single_tags(self->topstack, NULL);
+    self->topstack->last_tag = 0;
     if (Tokenizer_emit(self, TemplateParamSeparator)) {
         return -1;
     }
@@ -530,7 +539,7 @@ Tokenizer_handle_argument_separator(Tokenizer *self)
 {
     self->topstack->context ^= LC_ARGUMENT_NAME;
     self->topstack->context |= LC_ARGUMENT_DEFAULT;
-    Stack_drop_single_tags(self->topstack, NULL);
+    self->topstack->last_tag = 0;
     if (Tokenizer_emit(self, ArgumentSeparator)) {
         return -1;
     }
@@ -1386,7 +1395,7 @@ Tokenizer_handle_heading_end(Tokenizer *self)
                 return NULL;
             }
         }
-        self->nested--; // This is not nested, but the rest of the same title
+        self->deepest--; // This is not nested, but the rest of the same title
         if (Tokenizer_emit_all(self, after->title)) {
             Py_DECREF(after->title);
             free(after);
@@ -1821,7 +1830,7 @@ static int
 Tokenizer_handle_tag_text(Tokenizer *self, Py_UCS4 text)
 {
     Py_UCS4 next = Tokenizer_read(self, 1);
-    int closed;
+    int is_end_tag;
 
     if (!is_marker(text) || !Tokenizer_CAN_RECURSE(self)) {
         return Tokenizer_emit_char(self, text);
@@ -1829,9 +1838,13 @@ Tokenizer_handle_tag_text(Tokenizer *self, Py_UCS4 text)
         return Tokenizer_parse_template_or_argument(self);
     } else if (text == next && next == '[') {
         return Tokenizer_parse_wikilink(self);
+    } else if (text == '<' && next == '!' && Tokenizer_read(self, 2) == '-' &&
+               Tokenizer_read(self, 3) == '-') {
+        return Tokenizer_parse_comment(self);
     } else if (text == '<') {
-        if (next == '/' && (closed = Tokenizer_close_single_tag(self))) {
-            return closed < 0 ? -1 : 0;
+        is_end_tag = next == '/' ? Tokenizer_handle_html_end_tag(self) : 0;
+        if (is_end_tag) {
+            return is_end_tag < 0 ? -1 : 0;
         }
         return Tokenizer_parse_tag(self);
     }
@@ -1919,7 +1932,7 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
     } else if (data->context & TAG_ATTR_NAME) {
         if (chunk == '=') {
             data->context = TAG_ATTR_VALUE | TAG_NOTE_QUOTE;
-            Stack_drop_single_tags(self->topstack, NULL);
+            self->topstack->last_tag = 0;
             if (Tokenizer_emit(self, TagAttrEquals)) {
                 return -1;
             }
@@ -2182,6 +2195,74 @@ Tokenizer_find_end_tag(Tokenizer *self, int separate)
 }
 
 /*
+    Return whether two names in the text are the same but for capitals. A letter that is
+    not ASCII counts as any other one.
+*/
+static int
+is_same_name(const TokenizerInput *text,
+             Py_ssize_t first,
+             Py_ssize_t second,
+             Py_ssize_t length)
+{
+    Py_UCS4 this, other;
+    Py_ssize_t i;
+
+    for (i = 0; i < length; i++) {
+        this = PyUnicode_READ(text->kind, text->data, first + i);
+        other = PyUnicode_READ(text->kind, text->data, second + i);
+        if (this < 128 && other < 128 && Py_TOLOWER(this) != Py_TOLOWER(other)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+    Return whether there can be an end tag after the head for a tag like <foo>, whose
+    name is at an index of the text. Without one, there is no need to read all that
+    follows. The last result is kept, because there can be many of these tags.
+*/
+static int
+Tokenizer_has_end_tag(Tokenizer *self, Py_ssize_t name, Py_ssize_t length)
+{
+#define READ(index) PyUnicode_READ(self->text.kind, self->text.data, index)
+
+    EndTag *found = &self->other_end_tag;
+    PyObject *text = self->text.object;
+    Py_ssize_t size = PyUnicode_GET_LENGTH(text), index, end, i;
+
+    for (i = 0; i < length; i++) {
+        if (READ(name + i) >= 128) {
+            return 1; // Its capitals can even have another length
+        }
+    }
+    if (length != self->other_length || self->head < found->start ||
+        self->head > found->end ||
+        !is_same_name(&self->text, name, self->other_name, length)) {
+        for (index = self->head;; index++) {
+            index = PyUnicode_FindChar(text, '<', index, size, 1);
+            end = index + 2 + length;
+            if (index < 0 || end >= size) {
+                index = size;
+                break;
+            }
+            if (READ(index + 1) == '/' &&
+                is_same_name(&self->text, name, index + 2, length) &&
+                (READ(end) == '>' || Py_UNICODE_ISSPACE(READ(end)))) {
+                break;
+            }
+        }
+        found->start = self->head;
+        found->end = index;
+        self->other_name = name;
+        self->other_length = length;
+    }
+    return found->end < self->text.length;
+
+#undef READ
+}
+
+/*
     Handle the body of a tag like <ref>, which is a text of its own. MediaWiki cuts it
     out before it looks at what is in there.
 */
@@ -2206,7 +2287,7 @@ Tokenizer_handle_separate_tag(Tokenizer *self, int separate)
         Py_DECREF(tag);
         return NULL;
     }
-    self->nested--; // This is not nested, but the rest of the same tag
+    self->deepest--; // This is not nested, but the rest of the same tag
     if (Tokenizer_emit_all(self, tag)) {
         Py_DECREF(tag);
         return NULL;
@@ -2265,89 +2346,44 @@ Tokenizer_handle_single_tag_end(Tokenizer *self)
 }
 
 /*
-    Turn a tag like <li> that was a tag by itself into a start tag, because its end tag
-    follows. The index is that of its last token in the current stack.
+    Handle an end tag like </b> at the head, and return whether there is one, or -1 if
+    there was an error. What it ends is found out later, when it is known where
+    everything else ends.
 */
 static int
-Tokenizer_open_single_tag(Tokenizer *self, Py_ssize_t index)
+Tokenizer_handle_html_end_tag(Tokenizer *self)
 {
-    PyObject *stack = self->topstack->stack, *padding, *kwargs, *token;
-
-    padding = PyObject_GetAttrString(PyList_GET_ITEM(stack, index), "padding");
-    if (!padding) {
-        return -1;
-    }
-    kwargs = PyDict_New();
-    if (!kwargs) {
-        Py_DECREF(padding);
-        return -1;
-    }
-    if (PyDict_SetItemString(kwargs, "padding", padding)) {
-        Py_DECREF(padding);
-        Py_DECREF(kwargs);
-        return -1;
-    }
-    Py_DECREF(padding);
-    token = PyObject_Call(TagCloseOpen, NOARGS, kwargs);
-    Py_DECREF(kwargs);
-    if (!token) {
-        return -1;
-    }
-    return PyList_SetItem(stack, index, token);
-}
-
-/*
-    Handle an end tag like </li> if its start tag is in this stack. Until now, that was
-    a tag by itself. Return whether there was one, or -1 if there was an error.
-*/
-static int
-Tokenizer_close_single_tag(Tokenizer *self)
-{
-    Stack *top = self->topstack;
-    SingleTag *tag = top->single_tag;
-    Py_ssize_t delta = 2, end, index, i;
+    Py_ssize_t delta = 2, end, i;
     Py_UCS4 this = Tokenizer_read(self, delta);
-    PyObject *name;
-    int single, steps, nested = top->nested + 1;
+    PyObject *around;
+    int html, inclusion;
 
-    if (!tag) {
-        return 0;
-    }
     while (!is_marker(this) && !Py_UNICODE_ISSPACE(this)) {
         this = Tokenizer_read(self, ++delta);
     }
-    end = delta;
+    end = self->head + delta;
     while (Py_UNICODE_ISSPACE(this)) {
         this = Tokenizer_read(self, ++delta);
     }
-    if (this != '>') {
+    html = this == '>' ? is_paired_html(self->text.object, self->head + 2, end) : 0;
+    if (!html) {
         return 0;
     }
-    name = PyUnicode_Substring(self->text.object, self->head + 2, self->head + end);
-    if (!name) {
-        return -1;
+    if (self->topstack->context & LC_TAG_BODY && !self->topstack->last_tag &&
+        self->topstack->next && self->topstack->next->last_tag == html) {
+        around = get_text(PyList_GET_ITEM(self->topstack->stack, 1));
+        inclusion = is_inclusion(around);
+        if (!inclusion) {
+            // In <code><foo></code>, <foo> is text, even if a </foo> is further on
+            Tokenizer_fail_route(self);
+        }
+        if (inclusion <= 0) {
+            return -1;
+        }
     }
-    single = is_single(name);
-    Py_DECREF(name);
-    if (single < 0) {
-        return -1;
-    }
-    for (steps = 1; tag && tag->kind != single; steps++) {
-        nested = Py_MAX(nested, tag->nested + 1);
-        tag = steps < MAX_DEPTH ? tag->previous : NULL;
-    }
-    if (!tag) {
-        return 0;
-    }
-    if (self->depth + nested > MAX_DEPTH) {
-        // As text, it does not end the tag around it
-        return Tokenizer_emit_char(self, '<') ? -1 : 1;
-    }
-    top->nested = Py_MAX(tag->nested, nested);
-    top->deepest = Py_MAX(top->deepest, top->nested);
-    index = tag->size - 1;
-    Stack_drop_single_tags(top, tag->previous); // Those after it are inside of it now
-    if (Tokenizer_open_single_tag(self, index) || Tokenizer_emit(self, TagOpenClose)) {
+    self->topstack->last_tag = -1;
+    self->has_html_tags = 1;
+    if (Tokenizer_emit(self, TagOpenClose)) {
         return -1;
     }
     for (i = 2; i < delta; i++) {
@@ -2363,40 +2399,67 @@ Tokenizer_close_single_tag(Tokenizer *self)
 }
 
 /*
-    Return whether the head is at a tag like <li>, which needs no end tag, or -1 if
-    there was an error.
+    Return whether the name of an HTML tag is at an index of the text, or -1 if there
+    was an error.
 */
 static int
-Tokenizer_is_start_of_optional_tag(Tokenizer *self)
+Tokenizer_is_html_name(Tokenizer *self, Py_ssize_t index)
 {
-    Py_ssize_t end = 1;
-    Py_UCS4 this = Tokenizer_read(self, end);
+    Py_ssize_t end = index;
+    Py_UCS4 this = Tokenizer_read(self, index - self->head);
     PyObject *name;
     int single;
 
-    while (!is_marker(this) && this != '\\' && !Py_UNICODE_ISSPACE(this)) {
-        this = Tokenizer_read(self, ++end);
+    // No such name has more than 10 letters, and others can be very long
+    while (end - index <= 10 && !is_marker(this) && this != '\\' &&
+           !Py_UNICODE_ISSPACE(this)) {
+        this = Tokenizer_read(self, ++end - self->head);
     }
-    name = PyUnicode_Substring(self->text.object, self->head + 1, self->head + end);
+    if (is_paired_html(self->text.object, index, end)) {
+        return 1;
+    }
+    name = PyUnicode_Substring(self->text.object, index, end);
     if (!name) {
         return -1;
     }
     single = is_single(name);
     Py_DECREF(name);
-    return single < 0 ? -1 : single > NUM_SINGLE_ONLY;
+    return single;
 }
 
 /*
-    Actually parse an HTML tag, starting with the open (<foo>). If it is one that needs
-    no end tag, single is set to what is_single() returned for its name.
+    Return whether the "<" at the head cannot be in the tag that is parsed, whose name
+    is at an index, or -1 if there was an error.
+
+    MediaWiki cuts out comments and the tags of extensions first. After that, an HTML
+    tag with a "<" in it is text, also if that is in quotes.
+*/
+static int
+Tokenizer_is_tag_broken(Tokenizer *self, Py_ssize_t index)
+{
+    int is_html_name = Tokenizer_is_html_name(self, index);
+    Py_UCS4 this = Tokenizer_read(self, 1);
+
+    if (is_html_name <= 0) {
+        return is_html_name;
+    }
+    if (this == '!') {
+        return Tokenizer_read(self, 2) != '-' || Tokenizer_read(self, 3) != '-';
+    }
+    return Py_UNICODE_ISALPHA(this) ? Tokenizer_is_html_name(self, self->head + 1) : 1;
+}
+
+/*
+    Actually parse an HTML tag, starting with the open (<foo>).
 */
 static PyObject *
-Tokenizer_really_parse_tag(Tokenizer *self, int *single)
+Tokenizer_really_parse_tag(Tokenizer *self)
 {
     TagData *data = TagData_new(&self->text);
-    PyObject *token, *text;
+    Py_ssize_t start = self->head;
+    PyObject *name;
     Py_UCS4 this, next;
-    int can_exit, separate, optional, parsable;
+    int is_end, can_exit, separate, single, parsable;
 
     if (!data) {
         return NULL;
@@ -2422,12 +2485,22 @@ Tokenizer_really_parse_tag(Tokenizer *self, int *single)
         next = Tokenizer_read(self, 1);
         can_exit = (!(data->context & (TAG_QUOTED | TAG_NAME)) ||
                     data->context & TAG_NOTE_SPACE);
-        if (self->head >= self->text.length) {
+        is_end = self->head >= self->text.length;
+        if (this == '<') {
+            is_end = Tokenizer_is_tag_broken(self, start);
+            if (is_end < 0) {
+                TagData_dealloc(data);
+                return NULL;
+            }
+        }
+        if (is_end) {
             if (self->topstack->context & LC_TAG_ATTR) {
                 if (data->context & TAG_QUOTED) {
                     // Unclosed attribute quote: reset, don't die
                     data->context = TAG_ATTR_VALUE;
-                    Tokenizer_memoize_bad_route(self);
+                    if (this != '<') { // In another tag, this can be in it
+                        Tokenizer_memoize_bad_route(self);
+                    }
                     Tokenizer_delete_top_of_stack(self);
                     self->head = data->reset;
                     continue;
@@ -2442,24 +2515,27 @@ Tokenizer_really_parse_tag(Tokenizer *self, int *single)
                 return NULL;
             }
             TagData_dealloc(data);
-            self->topstack->context = LC_TAG_BODY;
-            token = PyList_GET_ITEM(self->topstack->stack, 1);
-            text = PyObject_GetAttrString(token, "text");
-            if (!text) {
-                return NULL;
+            name = get_text(PyList_GET_ITEM(self->topstack->stack, 1));
+            if (is_paired_html(name, 0, PyUnicode_GET_LENGTH(name))) {
+                self->has_html_tags = 1;
+                self->head--; // Its contents and its end come later
+                return Tokenizer_pop(self);
             }
-            separate = is_separate(text);
-            *single = separate ? 0 : is_single(text);
-            parsable = separate || *single ? 0 : is_parsable(text);
-            Py_DECREF(text);
-            if (separate < 0 || *single < 0 || parsable < 0) {
+            self->topstack->context = LC_TAG_BODY;
+            separate = is_separate(name);
+            single = separate ? 0 : is_single(name);
+            parsable = separate || single ? 0 : is_parsable(name);
+            if (separate < 0 || single < 0 || parsable < 0) {
                 return NULL;
             }
             if (separate) {
                 return Tokenizer_handle_separate_tag(self, separate);
             }
-            if (*single) {
+            if (single) {
                 return Tokenizer_handle_single_tag_end(self);
+            }
+            if (!Tokenizer_has_end_tag(self, start, PyUnicode_GET_LENGTH(name))) {
+                return Tokenizer_fail_route(self);
             }
             if (parsable) {
                 return Tokenizer_parse(self, 0, 0);
@@ -2472,17 +2548,6 @@ Tokenizer_really_parse_tag(Tokenizer *self, int *single)
             }
             TagData_dealloc(data);
             return Tokenizer_pop(self);
-        } else if (this == '<' && !(data->context & TAG_QUOTED) &&
-                   (optional = Tokenizer_is_start_of_optional_tag(self))) {
-            TagData_dealloc(data);
-            if (optional < 0) {
-                return NULL;
-            }
-            // No attribute has this in it, so the end of the open tag is missing
-            if (self->topstack->context & LC_TAG_ATTR) {
-                Tokenizer_delete_top_of_stack(self);
-            }
-            return Tokenizer_fail_route(self);
         } else {
             if (Tokenizer_handle_tag_data(self, data, this) || BAD_ROUTE) {
                 TagData_dealloc(data);
@@ -2503,7 +2568,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     Textbuffer *buf;
     PyObject *name, *tag;
     Py_UCS4 this;
-    int single_only, single;
+    int single_only;
 
     self->head += 2;
     buf = Textbuffer_new(&self->text);
@@ -2537,7 +2602,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     }
     Textbuffer_dealloc(buf);
     if (!BAD_ROUTE) {
-        tag = Tokenizer_really_parse_tag(self, &single); // Never one with an end tag
+        tag = Tokenizer_really_parse_tag(self);
     }
     if (BAD_ROUTE) {
         RESET_ROUTE();
@@ -2568,10 +2633,9 @@ Tokenizer_parse_tag(Tokenizer *self)
 {
     Py_ssize_t reset = self->head;
     PyObject *tag;
-    int single = 0;
 
     self->head++;
-    tag = Tokenizer_really_parse_tag(self, &single);
+    tag = Tokenizer_really_parse_tag(self);
     if (BAD_ROUTE) {
         RESET_ROUTE();
         self->head = reset;
@@ -2580,23 +2644,23 @@ Tokenizer_parse_tag(Tokenizer *self)
     if (!tag) {
         return -1;
     }
+    if (IS_TOKEN(PyList_GET_ITEM(tag, PyList_GET_SIZE(tag) - 1), TagCloseOpen)) {
+        self->topstack->last_tag = get_html_name(tag, 0);
+    }
     if (Tokenizer_emit_all(self, tag)) {
         Py_DECREF(tag);
         return -1;
     }
     Py_DECREF(tag);
-    if (single > NUM_SINGLE_ONLY) {
-        return Tokenizer_add_single_tag(self, single);
-    }
     return 0;
 }
 
 /*
-    Write ticks whose meaning depends on the rest of the line, or a colon if the count
-    is 1.
+    Write something whose meaning depends on the rest of the line. The count is that of
+    the ticks, or that of the terms that can end after a ";".
 */
 static int
-Tokenizer_emit_mark(Tokenizer *self, Py_ssize_t count)
+Tokenizer_emit_mark(Tokenizer *self, EventKind kind, Py_ssize_t count)
 {
     const Stack *stack = self->topstack;
     PyObject *mark;
@@ -2612,7 +2676,7 @@ Tokenizer_emit_mark(Tokenizer *self, Py_ssize_t count)
     if (Tokenizer_push_textbuffer(self)) {
         return -1;
     }
-    mark = create_mark(count, is_whole);
+    mark = create_mark(kind, count, is_whole);
     if (!mark) {
         return -1;
     }
@@ -2633,7 +2697,7 @@ Tokenizer_handle_ticks(Tokenizer *self)
     while (Tokenizer_read(self, count) == '\'') {
         count++;
     }
-    if (Tokenizer_emit_mark(self, count)) {
+    if (Tokenizer_emit_mark(self, TICKS, count)) {
         return -1;
     }
     self->head += count - 1;
@@ -2649,10 +2713,6 @@ Tokenizer_handle_list_marker(Tokenizer *self)
     PyObject *kwargs, *markup;
     Py_UCS4 code = Tokenizer_read(self, 0);
 
-    if (code == ';') {
-        self->topstack->context |= LC_DLTERM;
-        self->topstack->term = PyList_GET_SIZE(self->topstack->stack);
-    }
     kwargs = PyDict_New();
     if (!kwargs) {
         return -1;
@@ -2676,24 +2736,62 @@ Tokenizer_handle_list_marker(Tokenizer *self)
 }
 
 /*
+    Return how many colons can end a term on a line whose list markers start at an index
+    and end at the head. One can for each ";". If the line before starts with the same
+    markers, there is no new list here, so only the last marker counts.
+*/
+static Py_ssize_t
+Tokenizer_count_terms(Tokenizer *self, Py_ssize_t start)
+{
+#define READ(index) PyUnicode_READ(self->text.kind, self->text.data, index)
+
+    Py_ssize_t length = self->head + 1 - start, last = start - 1, count = 0, i;
+    int is_same = start > 0 && length > 1;
+    Py_UCS4 this, before;
+
+    for (i = 0; i < length; i++) {
+        count += READ(start + i) == ';';
+    }
+    while (is_same && last > 0 && READ(last - 1) != '\n') {
+        last--;
+    }
+    for (i = 0; is_same && i < length; i++) {
+        this = READ(start + i);
+        before = READ(last + i);
+        is_same = (this == ';' ? ':' : this) == (before == ';' ? ':' : before);
+    }
+    if (is_same && !is_list_marker(READ(last + length))) {
+        return READ(self->head) == ';';
+    }
+    return count;
+
+#undef READ
+}
+
+/*
     Handle a wiki-style list (#, *, ;, :).
 */
 static int
 Tokenizer_handle_list(Tokenizer *self)
 {
-    Py_UCS4 marker = Tokenizer_read(self, 1);
+    Py_ssize_t start = self->head;
+    int has_term = Tokenizer_read(self, 0) == ';';
 
     if (Tokenizer_handle_list_marker(self)) {
         return -1;
     }
-    while (marker == '#' || marker == '*' || marker == ';' || marker == ':') {
+    while (is_list_marker(Tokenizer_read(self, 1))) {
         self->head++;
+        has_term |= Tokenizer_read(self, 0) == ';';
         if (Tokenizer_handle_list_marker(self)) {
             return -1;
         }
-        marker = Tokenizer_read(self, 1);
     }
-    return 0;
+    if (!has_term) {
+        return 0;
+    }
+    self->topstack->context |= LC_DLTERM;
+    return Tokenizer_emit_mark(self, TERM, Tokenizer_count_terms(self, start));
 }
 
 /*
@@ -2750,15 +2848,8 @@ Tokenizer_handle_hr(Tokenizer *self)
 static int
 Tokenizer_handle_dl_term(Tokenizer *self)
 {
-    SingleTag *tag = self->topstack->single_tag;
-
     if (Tokenizer_read(self, 0) == ':') {
-        if (tag && tag->size > self->topstack->term) {
-            // A tag began after the ";" and has no end yet
-            return Tokenizer_emit_char(self, ':');
-        }
-        // It does not end the term if it is in italics or bold
-        return Tokenizer_emit_mark(self, 1);
+        return Tokenizer_emit_mark(self, COLON, 1); // This depends on what is open here
     }
     self->topstack->context ^= LC_DLTERM;
     return Tokenizer_emit_char(self, '\n');
@@ -2938,7 +3029,7 @@ Tokenizer_parse_table(Tokenizer *self)
     PyObject *style, *padding;
     PyObject *table = NULL;
     StackIdent restore_point;
-    int style_nested;
+    int style_deepest;
     self->head += 2;
 
     if (Tokenizer_check_route(self, LC_TABLE_OPEN) < 0) {
@@ -2967,7 +3058,7 @@ Tokenizer_parse_table(Tokenizer *self)
     }
 
     self->head++;
-    style_nested = self->nested;
+    style_deepest = self->deepest;
     restore_point = self->topstack->ident;
     table = Tokenizer_parse(self, LC_TABLE_OPEN, 1);
     if (BAD_ROUTE) {
@@ -2990,7 +3081,7 @@ Tokenizer_parse_table(Tokenizer *self)
         return -1;
     }
 
-    self->nested = Py_MAX(self->nested, style_nested); // Both go into one stack
+    self->deepest = Py_MAX(self->deepest, style_deepest); // Both go into one stack
     if (Tokenizer_emit_table_tag(
             self, "{|", "table", style, padding, NULL, table, "|}")) {
         return -1;
@@ -3007,7 +3098,7 @@ static int
 Tokenizer_handle_table_row(Tokenizer *self)
 {
     PyObject *padding, *style, *row;
-    int style_nested;
+    int style_deepest;
     self->head += 2;
 
     if (!Tokenizer_CAN_RECURSE(self)) {
@@ -3039,7 +3130,7 @@ Tokenizer_handle_table_row(Tokenizer *self)
 
     // Don't parse the style separator
     self->head++;
-    style_nested = self->nested;
+    style_deepest = self->deepest;
     row = Tokenizer_parse(self, LC_TABLE_OPEN | LC_TABLE_ROW_OPEN, 1);
     if (!row) {
         Py_DECREF(padding);
@@ -3047,7 +3138,7 @@ Tokenizer_handle_table_row(Tokenizer *self)
         return -1;
     }
 
-    self->nested = Py_MAX(self->nested, style_nested); // Both go into one stack
+    self->deepest = Py_MAX(self->deepest, style_deepest); // Both go into one stack
     if (Tokenizer_emit_table_tag(self, "|-", "tr", style, padding, NULL, row, "")) {
         return -1;
     }
@@ -3071,7 +3162,7 @@ Tokenizer_handle_table_cell(Tokenizer *self,
     Py_ssize_t reset;
     PyObject *padding, *cell, *style = NULL;
     const char *close_open_markup = NULL;
-    int style_nested;
+    int style_deepest;
 
     self->head += strlen(markup);
     reset = self->head;
@@ -3113,14 +3204,14 @@ Tokenizer_handle_table_cell(Tokenizer *self,
         }
         // Don't parse the style separator
         self->head++;
-        style_nested = self->nested;
+        style_deepest = self->deepest;
         cell = Tokenizer_parse(self, cell_context, 1);
         if (!cell) {
             Py_DECREF(padding);
             Py_DECREF(style);
             return -1;
         }
-        self->nested = Py_MAX(self->nested, style_nested); // Both go into one stack
+        self->deepest = Py_MAX(self->deepest, style_deepest); // Both go into one stack
         cell_context = self->topstack->context;
         self->topstack->context = old_context;
     } else {
@@ -3142,6 +3233,23 @@ Tokenizer_handle_table_cell(Tokenizer *self,
     self->topstack->context |= cell_context & (LC_TABLE_TH_LINE | LC_TABLE_TD_LINE);
     // Offset displacement done by parse()
     self->head--;
+    return 0;
+}
+
+/*
+    Return whether there is a wikilink in the current stack.
+*/
+static int
+Tokenizer_has_wikilink(const Tokenizer *self)
+{
+    PyObject *stack = self->topstack->stack;
+    Py_ssize_t i;
+
+    for (i = 0; i < PyList_GET_SIZE(stack); i++) {
+        if (IS_TOKEN(PyList_GET_ITEM(stack, i), WikilinkOpen)) {
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -3306,7 +3414,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
 {
     uint64_t this_context;
     Py_UCS4 this, next, next_next, last;
-    int closed;
+    int is_end_tag;
 
     if (push) {
         if (Tokenizer_check_route(self, context) < 0) {
@@ -3416,9 +3524,10 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             }
         } else if (this == ']' && this_context & LC_EXT_LINK_TITLE) {
             return Tokenizer_pop(self);
-        } else if (this == '=' && !(self->global & GL_HEADING) &&
-                   (self->topstack->single_tag || !(this_context & LC_TEMPLATE))) {
-            if (Tokenizer_is_line_start(self)) {
+        } else if (this == '=' && !(self->global & GL_HEADING)) {
+            // In a template, a heading can hide a pipe, but not after a comment
+            if (this_context & LC_TEMPLATE ? self->head == 0 || last == '\n'
+                                           : Tokenizer_is_line_start(self)) {
                 if (Tokenizer_parse_heading(self)) {
                     return NULL;
                 }
@@ -3443,13 +3552,13 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                 return NULL;
             }
         } else if (this == '<' && next == '/' && self->head + 2 < self->text.length) {
-            closed = Tokenizer_close_single_tag(self);
-            if (closed < 0) {
+            is_end_tag = Tokenizer_handle_html_end_tag(self);
+            if (is_end_tag < 0) {
                 return NULL;
             }
-            if (!closed && (this_context & LC_TAG_BODY
-                                ? Tokenizer_handle_tag_open_close(self)
-                                : Tokenizer_handle_invalid_tag_start(self))) {
+            if (!is_end_tag && (this_context & LC_TAG_BODY
+                                    ? Tokenizer_handle_tag_open_close(self)
+                                    : Tokenizer_handle_invalid_tag_start(self))) {
                 return NULL;
             }
         } else if (this == '<' && !(this_context & LC_TAG_CLOSE) &&
@@ -3468,8 +3577,7 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
             if (Tokenizer_handle_ticks(self)) {
                 return NULL;
             }
-        } else if ((this == '#' || this == '*' || this == ';' || this == ':') &&
-                   Tokenizer_is_line_start(self)) {
+        } else if (is_list_marker(this) && Tokenizer_is_line_start(self)) {
             if (Tokenizer_handle_list(self)) {
                 return NULL;
             }
@@ -3521,7 +3629,14 @@ Tokenizer_parse(Tokenizer *self, uint64_t context, int push)
                     return NULL;
                 }
             } else if (this == '|' && this_context & LC_TABLE_CELL_STYLE) {
-                return Tokenizer_handle_table_cell_end(self, 1);
+                if (!Tokenizer_has_wikilink(self)) {
+                    return Tokenizer_handle_table_cell_end(self, 1);
+                }
+                // What is before the first pipe in the text are no attributes then
+                self->topstack->context ^= LC_TABLE_CELL_STYLE;
+                if (Tokenizer_emit_char(self, this)) {
+                    return NULL;
+                }
             }
             // On newline, clear out cell line contexts
             else if (this == '\n' && this_context & LC_TABLE_CELL_LINE_CONTEXTS) {

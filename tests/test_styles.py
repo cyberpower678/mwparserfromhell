@@ -30,16 +30,11 @@ import random
 
 import pytest
 
-from mwparserfromhell.nodes import (
-    Comment,
-    ExternalLink,
-    Tag,
-    Text,
-    Wikilink,
-)
 from mwparserfromhell.parser import tokens
 from mwparserfromhell.parser.builder import Builder
 from mwparserfromhell.parser.tokenizer import Tokenizer as PyTokenizer
+
+from .conftest import get_tags_around, to_html
 
 try:
     from mwparserfromhell.parser._tokenizer import CTokenizer
@@ -53,27 +48,6 @@ _both_tokenizers = pytest.mark.parametrize(
     TOKENIZERS,
     ids=lambda t: "CTokenizer" if t.USES_C else "PyTokenizer",
 )
-
-
-def _to_html(code):
-    """Return wikicode as MediaWiki shows it, with tags for italics and bold.
-
-    This leaves out links. Like in MediaWiki, tags with nothing in them are not there.
-    """
-    result = []
-    for node in code.nodes:
-        if isinstance(node, Tag):
-            contents = _to_html(node.contents)
-            if contents:
-                result.append(f"<{node.tag}>{contents}</{node.tag}>")
-        elif isinstance(node, Wikilink):
-            result.append(_to_html(node.title if node.text is None else node.text))
-        elif isinstance(node, ExternalLink):
-            result.append(_to_html(node.title))
-        else:
-            assert isinstance(node, (Comment, Text))
-            result.append(str(node) if isinstance(node, Text) else "")
-    return "".join(result)
 
 
 def _parse(tokenizer, text):
@@ -142,44 +116,41 @@ def _parse(tokenizer, text):
         ("x[http://b.example c]'''d''e", "xc'<i>d</i>e"),
         ("''a <!-- b\nc --> d'' e", "<i>a  d</i> e"),
         ("''a\n''b''\n''c'' d", "<i>a</i>\n<i>b</i>\n<i>c</i> d"),
+        # Italics and bold that overlap
+        ("''a'''b''c'''d", "<i>a<b>b</b></i><b>c</b>d"),
+        ("'''a''b'''c''d", "<b>a<i>b</i></b><i>c</i>d"),
+        ("'''''a''b'''''c", "<b><i>a</i>b</b><i>c</i>"),
+        # Those that overlap with tags and links
+        ("<small>''a</small> b\nc", "<small><i>a</i></small><i> b</i>\nc"),
+        ("<small>''a</small> b'' c", "<small><i>a</i></small><i> b</i> c"),
+        (
+            "''a <small>b'' c</small> d",
+            "<i>a <small>b</small></i><small> c</small> d",
+        ),
+        (
+            "''a <small>b\nc</small> d'' e",
+            "<i>a <small>b</small></i><small>\nc</small> d<i> e</i>",
+        ),
+        ("<small>''a\nb</small>c'' d", "<small><i>a</i>\nb</small>c<i> d</i>"),
+        ("[http://a.example ''b] c'' d", "<i>b</i><i> c</i> d"),
+        ("''a [http://b.example c'' d] e", "<i>a c</i> d e"),
+        (
+            "'''a <small>''b''' c</small> d'' e",
+            "<b>a <small><i>b</i></small></b><small><i> c</i></small><i> d</i> e",
+        ),
+        ("''a <b>b'' c</b> d", "<i>a <b>b</b></i><b> c</b> d"),
+        (
+            "<small>''a</small>''''b''' c'' d",
+            "<small><i>a</i></small><i>'<b>b</b> c</i> d",
+        ),
+        (";<small>''a</small>:b'' c", "<small><i>a</i></small><i>:b</i> c"),
+        ("''a <div>b'' c</div> d", "<i>a </i><div><i>b</i> c</div> d"),
     ],
 )
 def test_same_as_mediawiki(tokenizer, text, html):
     """italics and bold are where MediaWiki has them"""
-    assert html == _to_html(_parse(tokenizer, text))
-
-
-@_both_tokenizers
-@pytest.mark.parametrize(
-    "text, html",
-    [
-        # MediaWiki also has: c in bold
-        ("''a'''b''c'''d", "<i>a<b>b</b></i>cd"),
-        # c in italics
-        ("'''a''b'''c''d", "<b>a<i>b</i></b>cd"),
-        # b in italics
-        ("<small>''a</small> b'' c", "<small><i>a</i></small> b c"),
-        # but not c
-        ("''a <small>b'' c</small> d", "<i>a <small>b c</small></i> d"),
-        # b in italics
-        (
-            "''a <small>b\nc</small> d'' e",
-            "<i>a </i><small>b\nc</small> d<i> e</i>",
-        ),
-        # c in italics
-        ("[http://a.example ''b] c'' d", "<i>b</i> c d"),
-        # but not d
-        ("''a [http://b.example c'' d] e", "<i>a c d</i> e"),
-        # d in italics, and c not in bold
-        (
-            "'''a <small>''b''' c</small> d'' e",
-            "<b>a <small><i>b c</i></small></b> d e",
-        ),
-    ],
-)
-def test_not_in_a_tree(tokenizer, text, html):
-    """italics and bold that overlap each other or other markup end earlier or later"""
-    assert html == _to_html(_parse(tokenizer, text))
+    code = _parse(tokenizer, text)
+    assert get_tags_around(html) == get_tags_around(to_html(code))
 
 
 @_both_tokenizers
@@ -200,23 +171,39 @@ def test_not_in_a_tree(tokenizer, text, html):
         ("''a <ref>b\n''c</ref\n> d''", "<i>a <ref>b\n<i>c</i></ref\n> d</i>"),
         ("<ref>''a</ref > b''c''", "<ref><i>a</i></ref > b<i>c</i>"),
         ("''a <nowiki>b\nc</nowiki> d''", "<i>a <nowiki>b\nc</nowiki> d</i>"),
-        # The line ends in a tag that is in an external link
+        # This cell starts on another line, and ends the ticks in it
+        ("''{{a|<td>\n''</td>b}}", "<i>{{a|<td>\n<i></i></td>b}}</i>"),
+        # The line ends in a tag, so this is no link in brackets
         (
             "''a [http://b <small>c\nd</small>] e''",
-            "<i>a </i>[http://b <small>c\nd</small>] e<i></i>",
+            "<i>a [http://b </i><small><i>c</i>\nd</small>] e<i></i>",
         ),
         # A tag in an attribute of another one
         (
             "''a <ref b=\"<br/>\">''c</ref> d''",
             '<i>a <ref b="<br/>"><i>c</i></ref> d</i>',
         ),
+        # The first ticks can be in there too
+        ("<a b=<c>''d</c>/>e''f''", "<a b=<c><i>d</i></c>/>e<i>f</i>"),
+        ("<br b=<c>''d</c>>e''f''", "<br b=<c><i>d</i></c>>e<i>f</i>"),
         # The first ticks are after a space, so the apostrophe is not in front of them
-        ("[http://a '''b] '''c'''d''", "[http://a <b>b</b>] <b></b>c'<i>d</i>"),
+        ("[http://a '''b] '''c'''d''", "[http://a <b>b</b>]<b> </b>c'<i>d</i>"),
         # In a parameter, brackets that are no link do not make it one line
         ("{{a|[[<|''b\nc'']]}}", "{{a|[[<|<i>b</i>\nc<i>]]</i>}}"),
         # A term ends with its line, and the text of a link can have several
         (";a\nb:c", "<dt/>a\nb:c"),
+        # Tags without contents are no problem, but <li> goes on to the end of the line
+        (";a<br>b</i>c:d", "<dt/>a<br>b</i>c<dd/>d"),
+        (";a<li>b:c", "<dt/>a<li>b:c"),
         ("[[a|b\n;c:d\n;e:f]]", "[[a|b\n<dt/>c<dd/>d\n<dt/>e<dd/>f]]"),
+        ("[[a|b\n;c\n;d:e:f]]", "[[a|b\n<dt/>c\n<dt/>d<dd/>e:f]]"),
+        ("[[a|b\n;c''d\ne''f:g]]", "[[a|b\n<dt/>c<i>d\ne</i>f:g]]"),
+        # Only the line before matters, and there, only the last marker
+        ("*;a:b\nc\n*;;d:e:f", "*<dt/>a<dd/>b\nc\n*<dt/><dt/>d<dd/>e<dd/>f"),
+        (";a\n;;b:c:d", "<dt/>a\n<dt/><dt/>b<dd/>c<dd/>d"),
+        ("*;;a\n:;;b:c:d", "*<dt/><dt/>a\n<dd/><dt/><dt/>b<dd/>c<dd/>d"),
+        (";:a\n;:b:c", "<dt/><dd/>a\n<dt/><dd/>b:c"),
+        (":;a\n:;b:c:d", "<dd/><dt/>a\n<dd/><dt/>b<dd/>c:d"),
     ],
 )
 def test_lines(tokenizer, text, expected):
@@ -224,7 +211,7 @@ def test_lines(tokenizer, text, expected):
     code = _parse(tokenizer, text)
     for tag in code.filter_tags():
         if tag.wiki_markup in ("''", "'''", ";", ":"):
-            tag.wiki_markup = None  # It is shown as HTML then
+            tag.wiki_markup, tag.continued = None, False  # It is shown as HTML then
     assert expected == code
 
 
@@ -250,7 +237,8 @@ def _without_styles(source):
             if token.wiki_markup in names:
                 assert names[token.wiki_markup] == next(source).text
                 assert tokens.TagCloseOpen() == next(source)
-                token = tokens.Text(text=token.wiki_markup)
+                # It has no ticks if it goes on from another one
+                token = tokens.Text(text="" if token.continued else token.wiki_markup)
         elif isinstance(token, tokens.TagOpenClose) and open_tags[-1] in names:
             markup = open_tags.pop()
             assert names[markup] == next(source).text
@@ -352,6 +340,9 @@ def test_depth(tokenizer, start, end):
         ("<b>" * 97 + "''[http://a b]" + "</b>" * 97, 0),
         # Only b is on another line than all these tags
         ("''a <ref>" + "<b>" * 97 + "</b>" * 97 + "\n''b''</ref>", 1),
+        ("''a <ref>" + "[[b|" * 97 + "]]" * 97 + "\n''c''</ref>", 1),
+        # The first ticks are in an attribute, and what follows is deeper than these
+        ("<foo a=<bar>''</bar>>" + "<b>" * 97 + "''c''" + "</b>" * 97 + "</foo>", 1),
     ],
 )
 def test_deepest_ticks(tokenizer, text, count):
@@ -366,11 +357,11 @@ def test_deepest_ticks(tokenizer, text, count):
     "before",
     [
         "''a'' ",
-        "<li>" * 98 + "''a" + "</li>" * 98,
-        "<b c=\"<i>''d</i>\"></b>" * 98,
+        "<div>" * 98 + "''a\n" + "</div>" * 98,
+        "<b c=\"<foo>''d</foo>\"></b>" * 98,
         "{{a}}{{{b}}}[[c]][//d e]<!--f--><b>g</b><br>\n=h=\n" * 98,
     ],
-    ids=["ticks", "ticks in tags like li", "ticks in attributes", "no ticks"],
+    ids=["ticks", "ticks in tags", "ticks in attributes", "no ticks"],
 )
 @pytest.mark.parametrize(
     "text",
@@ -385,6 +376,26 @@ def test_depth_after_other_markup(tokenizer, before, text):
     expected = tokenizer().tokenize(text)
     assert _get_depth(expected) <= 99
     assert expected == tokenizer().tokenize(before + text)[-len(expected) :]
+
+
+@_both_tokenizers
+@pytest.mark.parametrize(
+    "start, end",
+    [
+        ("{{a|", "}}"),
+        ("{{{a|", "}}}"),
+        ("[[a|", "]]"),
+        ("[http://a ", "]"),
+        ("\n== ", " ==\n"),
+        ("<ref>", "</ref>"),
+    ],
+)
+def test_depth_of_first_ticks(tokenizer, start, end):
+    """everything that is around the first ticks on a page counts for their depth"""
+    for count, is_text in (96, False), (97, True):
+        text = "<b>" * count + start + "''b''" + end + "</b>" * count
+        result = tokenizer().tokenize(text)
+        assert is_text != any(token.get("wiki_markup") for token in result)
 
 
 @_both_tokenizers

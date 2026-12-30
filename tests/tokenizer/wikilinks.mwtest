@@ -174,9 +174,9 @@ output: [Text(text="[[foo < a#b]][[foo > a#b]]"), WikilinkOpen(), Text(text="foo
 ---
 
 name:   fragment_after_no_tag
-label:  an angle bracket after the "#" in a title, after a tag that is not closed
+label:  an angle bracket after the "#" in a title, after the name of a tag, which ends there
 input:  "a<b [[foo#c > d]]"
-output: [Text(text="a<b "), WikilinkOpen(), Text(text="foo#c > d"), WikilinkClose()]
+output: [Text(text="a"), TagOpenOpen(), Text(text="b"), TagAttrStart(pad_first=" ", pad_before_eq=" ", pad_after_eq=""), Text(text="[[foo#c"), TagCloseOpen(padding=""), Text(text=" d]]"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose()]
 
 ---
 
@@ -246,7 +246,7 @@ output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="[[
 name:   invalid_title_like_heading
 label:  a line in an invalid link that has equals signs before and after the end of the template
 input:  "{{a|b=[[c\n== d }} ==\n"
-output: [TemplateOpen(), Text(text="a"), TemplateParamSeparator(), Text(text="b"), TemplateParamEquals(), Text(text="[[c\n== d "), TemplateClose(), Text(text=" ==\n")]
+output: [Text(text="{{a|b=[[c\n"), HeadingStart(level=2), Text(text=" d }} "), HeadingEnd(), Text(text="\n")]
 
 ---
 

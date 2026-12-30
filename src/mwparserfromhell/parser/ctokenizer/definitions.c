@@ -128,6 +128,73 @@ static const char *SINGLE[] = {
 
 static const char *SINGLE_ONLY[] = {"br", "wbr", "hr", "meta", "link", "img", NULL};
 
+static const char *INCLUSION_TAGS[] = {"includeonly", "noinclude", "onlyinclude", NULL};
+
+// clang-format off
+static const char *HTML_FORMATTING[] = {
+    "b",
+    "big",
+    "code",
+    "em",
+    "font",
+    "i",
+    "s",
+    "small",
+    "strike",
+    "strong",
+    "tt",
+    "u",
+    NULL,
+};
+
+static const char *HTML_INLINE[] = {
+    "abbr",
+    "bdi",
+    "bdo",
+    "cite",
+    "data",
+    "del",
+    "dfn",
+    "ins",
+    "kbd",
+    "mark",
+    "q",
+    "rb",
+    "rp",
+    "rt",
+    "rtc",
+    "ruby",
+    "samp",
+    "span",
+    "sub",
+    "sup",
+    "time",
+    "var",
+    NULL,
+};
+
+static const char *HTML_BLOCKS[] = {
+    "blockquote",
+    "caption",
+    "center",
+    "div",
+    "dl",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ol",
+    "p",
+    "table",
+    "ul",
+    NULL,
+};
+// clang-format on
+
+static const char *HTML_OPTIONAL[] = {"dd", "dt", "li", "td", "th", "tr", NULL};
+
 /*
     Convert a PyUnicodeObject to a lowercase ASCII char* array and store it in
     the second argument. The caller must free the return value when finished.
@@ -251,6 +318,65 @@ int
 is_single_only(PyObject *tag)
 {
     return unicode_in_string_list(tag, SINGLE_ONLY);
+}
+
+/*
+    Return the number of an HTML tag that can have a close tag, or 0 if a part of a text
+    is not the name of one. Where it ends is only known after everything else, such as
+    templates and links.
+*/
+int
+is_paired_html(PyObject *text, Py_ssize_t start, Py_ssize_t end)
+{
+#define CHECK_LENGTH(list, first, next)                                                \
+    Py_BUILD_ASSERT(sizeof(list) / sizeof(list[0]) == (next) - (first) + 1)
+
+    static const char **const lists[] = {
+        HTML_FORMATTING, HTML_INLINE, HTML_BLOCKS, HTML_OPTIONAL};
+    char name[sizeof("blockquote")]; // The longest one
+    Py_ssize_t length = end - start, i;
+    int number = HTML_FIRST_FORMATTING, k;
+    const char **list;
+    Py_UCS4 this;
+
+    CHECK_LENGTH(HTML_FORMATTING, HTML_FIRST_FORMATTING, HTML_FIRST_INLINE);
+    CHECK_LENGTH(HTML_INLINE, HTML_FIRST_INLINE, HTML_FIRST_BLOCK);
+    CHECK_LENGTH(HTML_BLOCKS, HTML_FIRST_BLOCK, HTML_FIRST_OPTIONAL);
+    CHECK_LENGTH(HTML_OPTIONAL, HTML_FIRST_OPTIONAL, HTML_END);
+
+    if (length >= (Py_ssize_t) sizeof(name)) {
+        return NOT_HTML;
+    }
+    for (i = 0; i < length; i++) {
+        this = PyUnicode_READ_CHAR(text, start + i);
+        if (this == 0x212A) {
+            this = 'k'; // The Kelvin sign is the only other letter that becomes ASCII
+        }
+        if (this == '\0' || this >= 128) {
+            return NOT_HTML;
+        }
+        name[i] = (char) Py_TOLOWER(this);
+    }
+    name[length] = '\0';
+    for (k = 0; k < 4; k++) {
+        for (list = lists[k]; *list; list++, number++) {
+            if ((*list)[0] == name[0] && !strcmp(*list, name)) {
+                return number;
+            }
+        }
+    }
+    return NOT_HTML;
+
+#undef CHECK_LENGTH
+}
+
+/*
+    Return whether the given tag is one like <includeonly>.
+*/
+int
+is_inclusion(PyObject *tag)
+{
+    return unicode_in_string_list(tag, INCLUSION_TAGS);
 }
 
 /*

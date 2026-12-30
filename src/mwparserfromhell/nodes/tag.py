@@ -24,7 +24,7 @@ import re
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from ..definitions import is_visible
+from ..definitions import is_paired_html, is_visible
 from ..utils import parse_anything
 from ._base import Node
 from .extras import Attribute
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 __all__ = ["Tag"]
 
 # How italics and bold start
-STYLE_MARKUP = ("''", "'''")
+_STYLE_MARKUP = ("''", "'''")
 
 # How cells and captions of tables start. A pipe follows after their attributes
 _CELL_MARKUP = ("|", "||", "!", "!!", "|+")
@@ -46,7 +46,22 @@ _ESCAPED_PIPE = re.compile(r"[^\n|{}\[\]<]*\{\{!\}\}")
 
 
 class Tag(Node):
-    """Represents an HTML-style tag in wikicode, like ``<ref>``."""
+    """Represents an HTML-style tag in wikicode, like ``<ref>``.
+
+    HTML tags, italics, and bold can overlap, or have no end. So a node can stand for a
+    part of a tag:
+
+    ================  ==============================================================
+    ``<b>foo</b>``    a whole tag
+    ``<b>foo``        :attr:`implicit` is ``True``
+    ``foo</b>``       :attr:`continued` is ``True``
+    ``foo``           both are ``True``
+    ``</b>``          :attr:`invalid`, :attr:`implicit`, and :attr:`self_closing` are
+    ================  ==============================================================
+
+    To make all tags whole, set :attr:`implicit` and :attr:`continued` to ``False`` for
+    all of them that are not :attr:`self_closing`.
+    """
 
     def __init__(
         self,
@@ -61,6 +76,7 @@ class Tag(Node):
         closing_tag: Wikicode | None = None,
         wiki_style_separator: str | None = None,
         closing_wiki_markup: str | None = None,
+        continued: bool = False,
     ):
         super().__init__()
         self._attrs: list[Attribute]
@@ -71,6 +87,7 @@ class Tag(Node):
         self.contents = contents
         self._attrs = attrs if attrs else []
         self._closing_wiki_markup = self._wiki_markup = None
+        self._self_closing = self._continued = False
         self.wiki_markup = wiki_markup
         self.self_closing = self_closing
         self.invalid = invalid
@@ -81,8 +98,11 @@ class Tag(Node):
         self.wiki_style_separator = wiki_style_separator
         if closing_wiki_markup is not None:
             self.closing_wiki_markup = closing_wiki_markup
+        self.continued = continued
 
     def __str__(self) -> str:
+        if self.continued:
+            return self._get_rest()
         markup = self.wiki_markup
         if markup:
             if self.attributes:
@@ -113,20 +133,28 @@ class Tag(Node):
         if self.self_closing:
             result += self.padding + (">" if self.implicit else "/>")
         else:
-            result += self.padding + ">" + str(self.contents)
-            result += "</" + str(self.closing_tag) + ">"
+            result += self.padding + ">" + self._get_rest()
         return result
 
+    def _get_rest(self) -> str:
+        """Return the contents and the end of the tag."""
+        if self.wiki_markup:
+            return str(self.contents) + (self.closing_wiki_markup or "")
+        if self.implicit:
+            return str(self.contents)
+        return f"{self.contents}</{self.closing_tag}>"
+
     def __children__(self) -> Generator[Wikicode, None, None]:
-        if not self.wiki_markup:
-            yield self.tag
-        for attr in self.attributes:
-            yield attr.name
-            if attr.value is not None:
-                yield attr.value
+        if not self.continued:
+            if not self.wiki_markup:
+                yield self.tag
+            for attr in self.attributes:
+                yield attr.name
+                if attr.value is not None:
+                    yield attr.value
         if not self.self_closing:
             yield self.contents
-            if not self.wiki_markup and self.closing_tag:
+            if not self.wiki_markup and not self.implicit and self.closing_tag:
                 yield self.closing_tag
 
     def __strip__(self, **kwargs: Any) -> str | None:
@@ -144,23 +172,23 @@ class Tag(Node):
         get: Callable[[Wikicode], None],
         mark: Callable[[], None],
     ) -> None:
-        write("</" if self.invalid else "<")
-        get(self.tag)
-        for attr in self.attributes:
-            get(attr.name)
-            if not attr.value:
-                continue
-            write("    = ")
-            mark()
-            get(attr.value)
-        if self.self_closing:
-            write(">" if self.implicit else "/>")
-        else:
-            write(">")
+        if not self.continued:
+            write("</" if self.invalid else "<")
+            get(self.tag)
+            for attr in self.attributes:
+                get(attr.name)
+                if not attr.value:
+                    continue
+                write("    = ")
+                mark()
+                get(attr.value)
+            write("/>" if self.self_closing and not self.implicit else ">")
+        if not self.self_closing:
             get(self.contents)
-            write("</")
-            get(self.closing_tag)
-            write(">")
+            if not is_open(self):
+                write("</")
+                get(self.closing_tag)
+                write(">")
 
     @property
     def tag(self) -> Wikicode:
@@ -197,24 +225,34 @@ class Tag(Node):
 
         If set to a value, this will be displayed instead of the brackets.
         For example, set to ``''`` to replace ``<i>`` or ``----`` to replace
-        ``<hr>``. This also sets :attr:`closing_wiki_markup` if that was the same.
+        ``<hr>``. This also sets :attr:`closing_wiki_markup` if that was the same. Do
+        not do this with an end tag that is :attr:`invalid`, or it starts italics or
+        bold.
         """
         return self._wiki_markup
 
     @wiki_markup.setter
     def wiki_markup(self, value: str | None) -> None:
         was_same = self._closing_wiki_markup == self._wiki_markup
+        if bool(value) != bool(self._wiki_markup):
+            # All parts of a tag that was split get a start and an end
+            self._continued = False
         self._wiki_markup = str(value) if value else None
         if not value or was_same:
             self._closing_wiki_markup = self._wiki_markup
 
     @property
     def self_closing(self) -> bool:
-        """Whether the tag is self-closing with no content (like ``<br/>``)."""
+        """Whether the tag is self-closing with no content (like ``<br/>``).
+
+        If this is set to ``False``, so is :attr:`implicit`.
+        """
         return self._self_closing
 
     @self_closing.setter
     def self_closing(self, value: bool) -> None:
+        if self._self_closing and not value:
+            self._implicit = False
         self._self_closing = bool(value)
 
     @property
@@ -222,9 +260,9 @@ class Tag(Node):
         """Whether the tag starts with a slash after the opening bracket.
 
         This makes the tag look like a lone close tag. It is technically
-        invalid and is only parsable Wikicode when the tag itself is
-        single-only, like ``<br>`` and ``<img>``. See
-        :func:`.definitions.is_single_only`.
+        invalid. MediaWiki reads ``</br>`` as ``<br>``. It ignores the end tag of
+        another HTML tag that has no start tag, like ``</b>``, unless this ends bold
+        from ``'''``, or a tag around the link it is in.
         """
         return self._invalid
 
@@ -234,11 +272,20 @@ class Tag(Node):
 
     @property
     def implicit(self) -> bool:
-        """Whether the tag is implicitly self-closing, with no ending slash.
+        """Whether the tag ends without a sign of it in the text.
 
-        This is only possible for specific "single" tags like ``<br>`` and
-        ``<li>``. See :func:`.definitions.is_single`. This field only has an
-        effect if :attr:`self_closing` is also ``True``.
+        If it is :attr:`self_closing`, it has no slash at the end then, which is only
+        possible for tags like ``<br>`` and ``<li>``, and for an end tag without a start
+        tag. See :func:`.definitions.is_single`.
+
+        Otherwise, it has no end tag, as in ``<b>foo``. It ends with what it is in, or
+        in front of the next heading, but not after a line end there. If its end tag is
+        in a link, it ends after the link. It can hold a large part of the page, which
+        is lost if the tag is removed. What is put after it is in the tag too. To change
+        that, set this to ``False``, which writes an end tag.
+
+        It does not matter for tags with :attr:`wiki_markup`, for which
+        :attr:`closing_wiki_markup` says the same.
         """
         return self._implicit
 
@@ -300,13 +347,29 @@ class Tag(Node):
 
         For italics and bold that have no end, as in ``''foo``, this is ``None``. They
         go on to the end of the line, so what is put after them there is in italics or
-        bold too. To change that, set this to their :attr:`wiki_markup`.
+        bold too. To change that, set this to their :attr:`wiki_markup`. It can also be
+        that they end inside of another tag or link after them. See :attr:`continued`.
         """
         return self._closing_wiki_markup
 
     @closing_wiki_markup.setter
     def closing_wiki_markup(self, value: str | None) -> None:
         self._closing_wiki_markup = str(value) if value else None
+
+    @property
+    def continued(self) -> bool:
+        """Whether the tag goes on from one before it, and has no start in the text.
+
+        Tags can overlap in wikicode, but not in a tree. So ``''foo'''bar''baz'''`` has
+        two tags for bold: One with ``bar`` in the italics, and another one with ``baz``
+        after them. The first one has no end in the text, and the second one no start.
+        Only the first one has the :attr:`attributes`.
+        """
+        return self._continued
+
+    @continued.setter
+    def continued(self, value: bool) -> None:
+        self._continued = bool(value)
 
     def has(self, name: str | Attribute | Wikicode) -> bool:
         """Return whether any attribute in the tag has the given *name*.
@@ -377,10 +440,31 @@ class Tag(Node):
             self.attributes.remove(attr)
 
 
-def is_open_style(node: Node) -> TypeGuard[Tag]:
-    """Return whether *node* is italics or bold that have no end, as in ``''foo``."""
-    return (
-        isinstance(node, Tag)
-        and node.wiki_markup in STYLE_MARKUP
-        and not node.closing_wiki_markup
-    )
+def is_transparent(node: Node) -> TypeGuard[Tag]:
+    """Return whether *node* is italics, bold, or an HTML tag like ``<b>``.
+
+    MediaWiki reads these after everything else. So a pipe in one of them ends the
+    parameter of a template, for example.
+    """
+    if not isinstance(node, Tag):
+        return False
+    if node.wiki_markup:
+        return node.wiki_markup in _STYLE_MARKUP
+    return is_paired_html(str(node.tag))
+
+
+def is_open(node: Node) -> TypeGuard[Tag]:
+    """Return whether *node* is one of these without an end, as in ``<b>foo``."""
+    if not is_transparent(node) or node.self_closing:
+        return False
+    return not node.closing_wiki_markup if node.wiki_markup else node.implicit
+
+
+def is_incomplete(node: Node) -> bool:
+    """Return whether *node* is one of these with only a start or an end in the text.
+
+    The same text can be a part of a whole tag in another place.
+    """
+    if not is_transparent(node):
+        return False
+    return node.continued or (node.self_closing and node.implicit) or is_open(node)

@@ -925,4 +925,39 @@ output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="
 name:   section_level_2_after_template_parameter
 label:  level 2 heading inside a template after a parameter
 input:  "{{foo|bar=\n==baz==\n}}"
-output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar"), TemplateParamEquals(), Text(text="\n==baz==\n"), TemplateClose()]
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar"), TemplateParamEquals(), Text(text="\n"), HeadingStart(level=2), Text(text="baz"), HeadingEnd(), Text(text="\n"), TemplateClose()]
+
+---
+
+name:   tag_with_pipe
+label:  a pipe and an equals sign in a tag count
+input:  "{{foo|<b>bar|baz=<i>spam</i></b>}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TemplateParamSeparator(), Text(text="baz"), TemplateParamEquals(), TagOpenOpen(), Text(text="i"), TagCloseOpen(padding=""), Text(text="spam"), TagOpenClose(), Text(text="i"), TagCloseClose(), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True), TemplateClose()]
+
+---
+
+name:   tag_after_template
+label:  a tag does not hide the end of a template
+input:  "{{foo|<b>bar}}baz</b>"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="bar"), TagOpenClose(implicit=True), Text(text="b"), TagCloseClose(), TemplateClose(), Text(text="baz"), TagOpenOpen(invalid=True), Text(text="b"), TagCloseSelfclose(padding="", implicit=True)]
+
+---
+
+name:   heading_in_tag
+label:  a heading in a tag in a parameter
+input:  "{{foo|bar=<div>\n==baz==\n</div>}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar"), TemplateParamEquals(), TagOpenOpen(), Text(text="div"), TagCloseOpen(padding=""), Text(text="\n"), HeadingStart(level=2), Text(text="baz"), HeadingEnd(), Text(text="\n"), TagOpenClose(), Text(text="div"), TagCloseClose(), TemplateClose()]
+
+---
+
+name:   equals_after_comment_in_value
+label:  a line in a value is no heading if there is a comment before the equals sign
+input:  "{{foo|bar=baz\n<!-- a -->= b |c= d =\n|e=f}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar"), TemplateParamEquals(), Text(text="baz\n"), CommentStart(), Text(text=" a "), CommentEnd(), Text(text="= b "), TemplateParamSeparator(), Text(text="c"), TemplateParamEquals(), Text(text=" d =\n"), TemplateParamSeparator(), Text(text="e"), TemplateParamEquals(), Text(text="f"), TemplateClose()]
+
+---
+
+name:   heading_in_value
+label:  a line in a value is a heading, and hides a pipe
+input:  "{{foo|bar=baz\n= b |c= d =\n|e=f}}"
+output: [TemplateOpen(), Text(text="foo"), TemplateParamSeparator(), Text(text="bar"), TemplateParamEquals(), Text(text="baz\n"), HeadingStart(level=1), Text(text=" b |c= d "), HeadingEnd(), Text(text="\n"), TemplateParamSeparator(), Text(text="e"), TemplateParamEquals(), Text(text="f"), TemplateClose()]
