@@ -185,6 +185,8 @@ All changes:
 - Fix lines with an apostrophe before or after italics or bold, and italics and
   bold that overlap or have no end, being read in another way than by MediaWiki.
   (#40, #353)
+- Fix external links going on after ``&lt;`` and ``&gt;``, and those without brackets
+  after ``&nbsp;``. (#40)
 - Fix ``''`` in the title of a wikilink, or in the name of a template or argument,
   being read as italics. It is a part of the name there.
 - ``Template.add()`` escapes pipes and equals signs in italics and bold too.

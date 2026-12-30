@@ -119,7 +119,7 @@ def test_title():
     assert_wikicode_equal(wraptext("My Website"), node2.title)
 
 
-@pytest.mark.parametrize("title", ["\u3000c", "\xa0c", "\tc", "''c''", '"c"'])
+@pytest.mark.parametrize("title", ["\u3000c", "\xa0c", "\tc", "''c''", '"c"', "&lt;c"])
 def test_new_title(title):
     """test that a new title does not become a part of the URL"""
     text = f"[http://a.b{title}]"

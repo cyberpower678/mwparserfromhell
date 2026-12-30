@@ -408,6 +408,19 @@ def test_tags_after_open_tags(tokenizer):
 
 
 @_both_tokenizers
+def test_url_ends_at_entity(tokenizer):
+    """a URL without brackets ends at an escaped angle bracket or space in any form"""
+    url = tokens.Text(text="http://example.com/")
+    names = "lt gt nbsp #60 #62 #160 #060 #x3c #x3C #x3e #x3E #xa0 #xA0 #x0a0"
+    for name in names.split():
+        result = tokenizer().tokenize(f"http://example.com/&{name};a")
+        assert [url, tokens.ExternalLinkClose()] == result[1:3], name
+    for name in ("amp", "quot", "#6", "#61", "#600", "#x3", "#x3d", "#xa", "#xa00"):
+        result = tokenizer().tokenize(f"http://example.com/&{name};a")
+        assert tokens.ExternalLinkClose() == result[-1], name
+
+
+@_both_tokenizers
 def test_many_equals_signs_in_tag(tokenizer):
     """the equals signs of one heading are not nested in each other"""
     text = "{{a|b=<li><td>\n" + "= " * 200 + "\n</td>}}"

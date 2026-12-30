@@ -132,6 +132,10 @@ class Tokenizer:
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
     # Spaces of any width end a URL (this leaves out "\n", which is always alone):
     uri_space = re.compile(r"[\t\v\f\r \xa0\u1680\u2000-\u200a\u202f\u205f\u3000]")
+    # So do these entities, but in brackets only the first two of them:
+    uri_entity = re.compile(
+        r"&(?:([lg]t)|nbsp|#x0*(?:3[CEce]|[Aa]0)|#0*(?:6[02]|160));"
+    )
     tag_splitter = re.compile(r"([\s\"\'\\]+)")
     spaces = re.compile(r"[ \t\r\f\v]+")
 
@@ -703,8 +707,13 @@ class Tokenizer:
             self._emit_text(this)
         return punct, tail
 
-    def _is_uri_end(self, this, nxt):
+    def _is_uri_end(self, this, nxt, brackets):
         """Return whether the current head is the end of a URI."""
+        if this == "&":
+            match = self.uri_entity.match(
+                "".join(self._text[self._head : self._head + 4])
+            )
+            return match is not None and (match[1] is not None or not brackets)
         # Built from _parse()'s end sentinels:
         after, ctx = self._read(2), self._context
         return (
@@ -752,7 +761,7 @@ class Tokenizer:
         elif this == ">":
             missing = not brackets
         else:
-            missing = self._is_uri_end(this, nxt)
+            missing = self._is_uri_end(this, nxt, brackets)
         self._head = reset
         return missing
 
@@ -769,7 +778,8 @@ class Tokenizer:
         tail = ""
         while True:
             this, nxt = self._read(), self._read(1)
-            if this == "&":
+            is_end = self._is_uri_end(this, nxt, brackets)
+            if this == "&" and not is_end:
                 if tail:
                     self._emit_text(tail)
                     tail = ""
@@ -789,7 +799,7 @@ class Tokenizer:
                     self._fail_route()
                 if this == "]":
                     return self._pop(), None
-                if self._is_uri_end(this, nxt):
+                if is_end:
                     before, after = "", ""
                     if space := self.uri_space.search(this):
                         before, after = this[: space.start()], this[space.start() :]
@@ -809,7 +819,7 @@ class Tokenizer:
                     return self._parse(push=False), None
                 self._emit_text(this)
             else:
-                if self._is_uri_end(this, nxt):
+                if is_end:
                     if this is not END and (space := self.uri_space.search(this)):
                         before = this[: space.start()]
                         if before:

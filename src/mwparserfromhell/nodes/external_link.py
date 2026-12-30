@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 __all__ = ["ExternalLink"]
 
 # What can come right after the URL as the start of the title, or no title at all
-_ENDS_URL = re.compile(r"[\s\[\]<>\"]|''|\Z")
+_ENDS_URL = re.compile(r"[\s\[\]<>\"]|''|&[lg]t;|\Z")
 
 
 class ExternalLink(Node):
