@@ -98,6 +98,9 @@ def test_quotes():
         node3.__setattr__("quotes", None)
     with pytest.raises(ValueError):
         Attribute(wraptext("id"), wraptext("foo bar baz"), None)
+    # For MediaWiki, other spaces do not end a value without quotes
+    node4 = Attribute(wraptext("id"), wraptext("foo\u3000bar"), None)
+    assert None is node4.quotes
 
 
 def test_padding():
@@ -109,5 +112,6 @@ def test_padding():
         assert " " == getattr(node, pad)
         setattr(node, pad, None)
         assert "" == getattr(node, pad)
-        with pytest.raises(ValueError):
-            node.__setattr__(pad, True)
+        for value in (True, "\u3000"):
+            with pytest.raises(ValueError):
+                node.__setattr__(pad, value)

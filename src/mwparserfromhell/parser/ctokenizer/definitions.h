@@ -33,6 +33,13 @@ int is_single(PyObject *);
 int is_single_only(PyObject *);
 int is_scheme(PyObject *, int);
 
+/* Whitespace around markup. The other spaces of Unicode are text there. */
+static inline int
+is_space(Py_UCS4 character)
+{
+    return character < 128 && Py_ISSPACE(character);
+}
+
 /* Macros */
 
 #define GET_HTML_TAG(markup) (markup == ':' ? "dd" : markup == ';' ? "dt" : "li")

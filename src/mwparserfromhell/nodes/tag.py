@@ -20,10 +20,11 @@
 
 from __future__ import annotations
 
+import string
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any
 
-from ..definitions import is_visible
+from ..definitions import is_space, is_visible
 from ..utils import parse_anything
 from ._base import Node
 from .extras import Attribute
@@ -232,7 +233,7 @@ class Tag(Node):
             self._padding = ""
         else:
             value = str(value)
-            if not value.isspace():
+            if not is_space(value):
                 raise ValueError("padding must be entirely whitespace")
             self._padding = value
 
@@ -281,11 +282,14 @@ class Tag(Node):
     def has(self, name: str | Attribute | Wikicode) -> bool:
         """Return whether any attribute in the tag has the given *name*.
 
+        Plain whitespace around the name is ignored. As in MediaWiki, a no-break
+        space or a wide one is a part of the name.
+
         Note that a tag may have multiple attributes with the same name, but
         only the last one is read by the MediaWiki parser.
         """
         for attr in self.attributes:
-            if attr.name == name.strip():
+            if attr.name == name.strip(string.whitespace):
                 return True
         return False
 
@@ -295,10 +299,11 @@ class Tag(Node):
         The returned object is a :class:`.Attribute` instance. Raises
         :exc:`ValueError` if no attribute has this name. Since multiple
         attributes can have the same name, we'll return the last match, since
-        all but the last are ignored by the MediaWiki parser.
+        all but the last are ignored by the MediaWiki parser. Spaces around the
+        name are treated as in :meth:`has`.
         """
         for attr in reversed(self.attributes):
-            if attr.name == name.strip():
+            if attr.name == name.strip(string.whitespace):
                 return attr
         raise ValueError(name)
 
@@ -338,7 +343,11 @@ class Tag(Node):
 
         Raises :exc:`ValueError` if none were found.
         """
-        attrs = [attr for attr in self.attributes if attr.name == name.strip()]
+        attrs = [
+            attr
+            for attr in self.attributes
+            if attr.name == name.strip(string.whitespace)
+        ]
         if not attrs:
             raise ValueError(name)
         for attr in attrs:

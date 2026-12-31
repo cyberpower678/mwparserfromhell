@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import re
+import string
 from collections import defaultdict
 from collections.abc import Callable, Generator, Mapping
 from typing import (
@@ -45,6 +46,15 @@ __all__ = ["Template"]
 _UNSET = object()
 
 T = TypeVar("T")
+
+
+def _strip(name: Any) -> str:
+    """Return the *name* of a parameter without the whitespace around it.
+
+    For MediaWiki, this is only the whitespace of ASCII. Another space, like the wide
+    one (U+3000), is a part of the name.
+    """
+    return str(name).strip(string.whitespace)
 
 
 class Template(Node):
@@ -155,7 +165,7 @@ class Template(Node):
                 component = str(param.name)
             else:
                 component = str(param.value)
-            match = re.search(r"^(\s*).*?(\s*)$", component, re.DOTALL)
+            match = re.search(r"^(\s*).*?(\s*)$", component, re.DOTALL | re.ASCII)
             assert match, component
             before, after = match.group(1), match.group(2)
             if not use_names and component.isspace() and "\n" in before:
@@ -197,7 +207,7 @@ class Template(Node):
         if self.params[i].showkey:
             following = self.params[i + 1 :]
             better_matches = [
-                after.name.strip() == name and not after.showkey for after in following
+                _strip(after.name) == name and not after.showkey for after in following
             ]
             return any(better_matches)
         return False
@@ -219,14 +229,17 @@ class Template(Node):
     def has(self, name: str | Any, ignore_empty: bool = False) -> bool:
         """Return ``True`` if any parameter in the template is named *name*.
 
+        Plain whitespace around the name is ignored. As in MediaWiki, a no-break
+        space or a wide one is a part of the name.
+
         With *ignore_empty*, ``False`` will be returned even if the template
         contains a parameter with the name *name*, if the parameter's value
         is empty. Note that a template may have multiple parameters with the
         same name, but only the last one is read by the MediaWiki parser.
         """
-        name = str(name).strip()
+        name = _strip(name)
         for param in self.params:
-            if param.name.strip() == name:
+            if _strip(param.name) == name:
                 if ignore_empty and not param.value.strip():
                     continue
                 return True
@@ -249,11 +262,12 @@ class Template(Node):
         :exc:`ValueError` if no parameter has this name. If *default* is set,
         returns that instead. Since multiple parameters can have the same name,
         we'll return the last match, since the last parameter is the only one
-        read by the MediaWiki parser.
+        read by the MediaWiki parser. Spaces around the name are treated as in
+        :meth:`has`.
         """
-        name = str(name).strip()
+        name = _strip(name)
         for param in reversed(self.params):
-            if param.name.strip() == name:
+            if _strip(param.name) == name:
                 return param
         if default is _UNSET:
             raise ValueError(name)
@@ -401,12 +415,12 @@ class Template(Node):
             self._remove_exact(param, keep_field)
             return
 
-        name = str(param).strip()
+        name = _strip(param)
         removed = False
         to_remove = []
 
         for i, par in enumerate(self.params):
-            if par.name.strip() == name:
+            if _strip(par.name) == name:
                 if keep_field:
                     if self._should_remove(i, name):
                         to_remove.append(i)

@@ -88,6 +88,7 @@ Local (stack-specific) contexts:
     * :const:`FAIL_ON_RBRACE`
     * :const:`FAIL_ON_EQUALS`
     * :const:`HAS_TEMPLATE`
+    * :const:`HAS_COLON`
 
 * :const:`TABLE`
 
@@ -171,6 +172,7 @@ FAIL_ON_LBRACE = 1 << 27
 FAIL_ON_RBRACE = 1 << 28
 FAIL_ON_EQUALS = 1 << 29
 HAS_TEMPLATE = 1 << 30
+HAS_COLON = 1 << 38
 SAFETY_CHECK = (
     HAS_TEXT
     + FAIL_ON_TEXT
@@ -179,6 +181,7 @@ SAFETY_CHECK = (
     + FAIL_ON_RBRACE
     + FAIL_ON_EQUALS
     + HAS_TEMPLATE
+    + HAS_COLON
 )
 
 TABLE_OPEN = 1 << 31

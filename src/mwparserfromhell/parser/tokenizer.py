@@ -23,6 +23,7 @@ from __future__ import annotations
 import html.entities
 import math
 import re
+import string
 from enum import Enum
 from typing import ClassVar, Literal, cast, overload
 
@@ -32,6 +33,7 @@ from ..definitions import (
     is_scheme,
     is_single,
     is_single_only,
+    is_space,
 )
 from . import contexts, tokens
 from .errors import ParserError
@@ -107,7 +109,7 @@ class Tokenizer:
     regex = re.compile(r"([{}\[\]<>|=&'#*;:/\\\"\-!\n])", flags=re.IGNORECASE)
     # Spaces of any width end a URL (this leaves out "\n", which is always alone):
     uri_space = re.compile(r"[\t\v\f\r \xa0\u1680\u2000-\u200a\u202f\u205f\u3000]")
-    tag_splitter = re.compile(r"([\s\"\'\\]+)")
+    tag_splitter = re.compile(r"([\s\"\'\\]+)", flags=re.ASCII)
 
     def __init__(self):
         self._text: list[str] = []
@@ -806,11 +808,17 @@ class Tokenizer:
         for chunk in self.tag_splitter.split(text):
             if not chunk:
                 continue
+            closed = data.context & data.CX_QUOTED and data.context & data.CX_NOTE_SPACE
+            if closed and chunk[0].isspace() and not is_space(chunk):
+                # Another space than a normal one is a part of the next attribute's name
+                self._push_tag_buffer(data)
+                data.context = data.CX_ATTR_READY
             if data.context & data.CX_NAME:
-                if chunk in self.MARKERS or chunk.isspace():
-                    self._fail_route()  # Tags must start with text, not spaces
+                if chunk in self.MARKERS or re.search(r"\s", chunk):
+                    # Tags must start with text, and no name has another space in it
+                    self._fail_route()
                 data.context = data.CX_NOTE_SPACE
-            elif chunk.isspace():
+            elif is_space(chunk):
                 self._handle_tag_space(data, chunk)
                 continue
             elif data.context & data.CX_NOTE_SPACE:
@@ -875,7 +883,11 @@ class Tokenizer:
         """Handle the ending of a closing tag (``</foo>``)."""
 
         def strip(tok):
-            return tok.text.rstrip().lower()
+            # Another space can only follow after a normal one
+            name = tok.text.rstrip()
+            if not is_space(tok.text[len(name) : len(name) + 1]):
+                name = tok.text.rstrip(string.whitespace)
+            return name.lower()
 
         closing = self._pop()
         if len(closing) != 1 or (
@@ -891,7 +903,7 @@ class Tokenizer:
         """Handle the body of an HTML tag that is parser-blacklisted."""
 
         def strip(text):
-            return text.rstrip().lower()
+            return text.rstrip(string.whitespace).lower()
 
         while True:
             this, nxt = self._read(), self._read(1)
@@ -1387,12 +1399,20 @@ class Tokenizer:
                 return True
             if context & contexts.HAS_TEXT:
                 if context & contexts.FAIL_ON_TEXT:
-                    if this is END or not this.isspace():
+                    # With a colon, any space can follow, as in {{#if:a\n\u3000|b}}
+                    if this is END or not (
+                        is_space(this)
+                        or (context & contexts.HAS_COLON and this.isspace())
+                    ):
                         return False
                 elif this == "\n":
                     self._context |= contexts.FAIL_ON_TEXT
+                elif this == ":":
+                    self._context |= contexts.HAS_COLON
             elif this is END or not this.isspace():
                 self._context |= contexts.HAS_TEXT
+                if this == ":" and context & contexts.HAS_TEMPLATE:
+                    self._context |= contexts.HAS_COLON
             return True
         if context & contexts.TAG_CLOSE:
             return this != "<"
@@ -1532,7 +1552,7 @@ class Tokenizer:
                     self._read(-1) in ("\n", START)
                     or (
                         self._read(-2) in ("\n", START)
-                        and cast(str, self._read(-1)).isspace()
+                        and is_space(cast(str, self._read(-1)))
                     )
                 )
             ):
@@ -1561,7 +1581,7 @@ class Tokenizer:
                     self._emit_text(this)
                 elif self._read(-1) in ("\n", START) or (
                     self._read(-2) in ("\n", START)
-                    and cast(str, self._read(-1)).isspace()
+                    and is_space(cast(str, self._read(-1)))
                 ):
                     if this == "|" and nxt == "}":
                         if self._context & contexts.TABLE_CELL_OPEN:

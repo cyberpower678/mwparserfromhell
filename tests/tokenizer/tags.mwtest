@@ -180,6 +180,48 @@ output: [TagOpenOpen(), Text(text="ref"), TagCloseOpen(padding=" "), Text(text="
 
 ---
 
+name:   invalid_wide_space
+label:  a wide space (U+3000) does not end the name of a tag, but is a part of it
+input:  "<ref\u3000name="a">b</ref> <b>c</b\u3000> d</br\u3000> <e\u3000>f</e >"
+output: [Text(text="<ref\u3000name=\"a\">b</ref> <b>c</b\u3000> d</br\u3000> <e\u3000>f</e >")]
+
+---
+
+name:   wide_space_in_attributes
+label:  a wide space (U+3000) is a part of the names and values of attributes
+input:  "<a b="c"\u3000d="e" f\u3000=\u3000"g" h=i\u3000j=k \u3000>l</a>"
+output: [TagOpenOpen(), Text(text="a"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="b"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="c"), TagAttrStart(pad_first="", pad_before_eq="", pad_after_eq=""), Text(text="\u3000d"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="e"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="f\u3000"), TagAttrEquals(), Text(text="\u3000\"g\""), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="h"), TagAttrEquals(), Text(text="i\u3000j=k"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="\u3000"), TagCloseOpen(padding=""), Text(text="l"), TagOpenClose(), Text(text="a"), TagCloseClose()]
+
+---
+
+name:   wide_space_in_quotes
+label:  a wide space (U+3000) in values with quotes, also at their start
+input:  "<a b="c\u3000d" e="\u3000f">g</a>"
+output: [TagOpenOpen(), Text(text="a"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="b"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="c\u3000d"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="e"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="\u3000f"), TagCloseOpen(padding=""), Text(text="g"), TagOpenClose(), Text(text="a"), TagCloseClose()]
+
+---
+
+name:   wide_space_in_end_tag
+label:  another space in an end tag, after a normal one or a line break
+input:  "<b>c</b \u3000><i>d</i\n\xa0>"
+output: [TagOpenOpen(), Text(text="b"), TagCloseOpen(padding=""), Text(text="c"), TagOpenClose(), Text(text="b \u3000"), TagCloseClose(), TagOpenOpen(), Text(text="i"), TagCloseOpen(padding=""), Text(text="d"), TagOpenClose(), Text(text="i\n\xa0"), TagCloseClose()]
+
+---
+
+name:   invalid_wide_space_in_name
+label:  tags without an end tag, with a wide space (U+3000) in or before the name
+input:  "<i\u3000/><\u3000b/><\u3000/></br\u3000/><br\u3000><i <foo\u3000>"
+output: [Text(text="<i\u3000/><\u3000b/><\u3000/></br\u3000/><br\u3000><i <foo\u3000>")]
+
+---
+
+name:   plain_whitespace
+label:  all whitespace of ASCII
+input:  "<a\t\v\f\rb\v=\f"c"\r>d</a\v\f\r><nowiki>e</nowiki\t\v\f\r>"
+output: [TagOpenOpen(), Text(text="a"), TagAttrStart(pad_first="\t\v\f\r", pad_before_eq="\v", pad_after_eq="\f"), Text(text="b"), TagAttrEquals(), TagAttrQuote(char="\""), Text(text="c"), TagCloseOpen(padding="\r"), Text(text="d"), TagOpenClose(), Text(text="a\v\f\r"), TagCloseClose(), TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="e"), TagOpenClose(), Text(text="nowiki\t\v\f\r"), TagCloseClose()]
+
+---
+
 name:   invalid_template_ends
 label:  invalid tag: a template at the ends of both the open and close tags
 input:  "<ref {{foo}}>test</ref {{foo}}>"
@@ -541,6 +583,13 @@ name:   unparsable_attributed
 label:  a tag that should not be put through the normal parser; parsed attributes
 input:  "{{t1}}<nowiki attr=val attr2="{{val2}}">{{t2}}</nowiki>{{t3}}"
 output: [TemplateOpen(), Text(text="t1"), TemplateClose(), TagOpenOpen(), Text(text="nowiki"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="attr"), TagAttrEquals(), Text(text="val"), TagAttrStart(pad_first=" ", pad_before_eq="", pad_after_eq=""), Text(text="attr2"), TagAttrEquals(), TagAttrQuote(char="\""), TemplateOpen(), Text(text="val2"), TemplateClose(), TagCloseOpen(padding=""), Text(text="{{t2}}"), TagOpenClose(), Text(text="nowiki"), TagCloseClose(), TemplateOpen(), Text(text="t3"), TemplateClose()]
+
+---
+
+name:   unparsable_wide_space
+label:  a wide space (U+3000) after the name in an end tag, whose contents are not parsed
+input:  "<nowiki>''a''</nowiki\u3000>{{b}}</nowiki >"
+output: [TagOpenOpen(), Text(text="nowiki"), TagCloseOpen(padding=""), Text(text="''a''</nowiki\u3000>{{b}}"), TagOpenClose(), Text(text="nowiki "), TagCloseClose()]
 
 ---
 

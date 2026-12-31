@@ -71,11 +71,9 @@ is_marker(Py_UCS4 this)
 static int
 is_uri_space(Py_UCS4 this)
 {
-    if (this < 128) {
-        return Py_ISSPACE(this);
-    }
-    return this == 0xA0 || this == 0x1680 || (this >= 0x2000 && this <= 0x200A) ||
-           this == 0x202F || this == 0x205F || this == 0x3000;
+    return is_space(this) || this == 0xA0 || this == 0x1680 ||
+           (this >= 0x2000 && this <= 0x200A) || this == 0x202F || this == 0x205F ||
+           this == 0x3000;
 }
 
 /*
@@ -107,9 +105,15 @@ strip_tag_name(PyObject *token, int take_attr)
             return NULL;
         }
         rstripped = PyObject_CallMethod(text, "rstrip", NULL);
+        if (rstripped && PyUnicode_GET_LENGTH(rstripped) < PyUnicode_GET_LENGTH(text) &&
+            !is_space(PyUnicode_READ_CHAR(text, PyUnicode_GET_LENGTH(rstripped)))) {
+            // Another space can only follow after a normal one
+            Py_DECREF(rstripped);
+            rstripped = PyObject_CallMethod(text, "rstrip", "s", " \t\n\r\v\f");
+        }
         Py_DECREF(text);
     } else {
-        rstripped = PyObject_CallMethod(token, "rstrip", NULL);
+        rstripped = PyObject_CallMethod(token, "rstrip", "s", " \t\n\r\v\f");
     }
     if (!rstripped) {
         return NULL;
@@ -1415,20 +1419,28 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
     PyObject *trash;
     int first_time, escaped;
 
+    if (data->context & TAG_QUOTED && data->context & TAG_NOTE_SPACE &&
+        Py_UNICODE_ISSPACE(chunk) && !is_space(chunk)) {
+        // Another space than a normal one is a part of the next attribute's name
+        if (Tokenizer_push_tag_buffer(self, data)) {
+            return -1;
+        }
+        data->context = TAG_ATTR_READY;
+    }
     if (data->context & TAG_NAME) {
         first_time = !(data->context & TAG_NOTE_SPACE);
-        if (Py_UNICODE_ISSPACE(chunk) && !first_time) {
-            // Any whitespace ends the name, including a newline (also a marker)
+        if (is_space(chunk) && !first_time) {
+            // Plain whitespace ends the name, including a newline (also a marker)
             data->context = TAG_ATTR_READY;
             return Tokenizer_handle_tag_space(self, data, chunk);
         } else if (is_marker(chunk) || Py_UNICODE_ISSPACE(chunk)) {
-            // Tags must start with text, not spaces
+            // Tags must start with text, and no name has another space in it
             Tokenizer_fail_route(self);
             return 0;
         } else if (first_time) {
             data->context |= TAG_NOTE_SPACE;
         }
-    } else if (Py_UNICODE_ISSPACE(chunk)) {
+    } else if (is_space(chunk)) {
         return Tokenizer_handle_tag_space(self, data, chunk);
     } else if (data->context & TAG_NOTE_SPACE) {
         if (data->context & TAG_QUOTED) {
@@ -1877,7 +1889,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     }
     while (1) {
         this = Tokenizer_read(self, pos);
-        if (Py_UNICODE_ISSPACE(this) || is_marker(this)) {
+        if (is_space(this) || is_marker(this)) {
             name = Textbuffer_render(buf);
             if (!name) {
                 Textbuffer_dealloc(buf);
@@ -2808,14 +2820,21 @@ Tokenizer_verify_safe(Tokenizer *self, uint64_t context, Py_UCS4 data)
         }
         if (context & LC_HAS_TEXT) {
             if (context & LC_FAIL_ON_TEXT) {
-                if (!Py_UNICODE_ISSPACE(data)) {
+                // With a colon, any space can follow, as in {{#if:a\n\u3000|b}}
+                if (!is_space(data) &&
+                    !(context & LC_HAS_COLON && Py_UNICODE_ISSPACE(data))) {
                     return -1;
                 }
             } else if (data == '\n') {
                 self->topstack->context |= LC_FAIL_ON_TEXT;
+            } else if (data == ':') {
+                self->topstack->context |= LC_HAS_COLON;
             }
         } else if (!Py_UNICODE_ISSPACE(data)) {
             self->topstack->context |= LC_HAS_TEXT;
+            if (data == ':' && context & LC_HAS_TEMPLATE) {
+                self->topstack->context |= LC_HAS_COLON;
+            }
         }
     } else {
         if (context & LC_FAIL_ON_EQUALS) {
@@ -2861,7 +2880,7 @@ Tokenizer_has_leading_whitespace(Tokenizer *self)
         current_character = Tokenizer_read_backwards(self, offset);
         if (!current_character || current_character == '\n') {
             return 1;
-        } else if (!Py_UNICODE_ISSPACE(current_character)) {
+        } else if (!is_space(current_character)) {
             return 0;
         }
         offset++;

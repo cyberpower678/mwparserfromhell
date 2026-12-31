@@ -28,12 +28,15 @@ When updating this file, please also update the the C tokenizer version:
 
 from __future__ import annotations
 
+import string
+
 __all__ = [
     "get_html_tag",
     "is_parsable",
     "is_scheme",
     "is_single",
     "is_single_only",
+    "is_space",
     "is_visible",
 ]
 
@@ -138,6 +141,15 @@ def is_single(tag: str) -> bool:
 def is_single_only(tag: str) -> bool:
     """Return whether or not the given *tag* must exist without a close tag."""
     return tag.lower() in SINGLE_ONLY
+
+
+def is_space(text: str) -> bool:
+    """Return whether *text* is whitespace around markup.
+
+    Outside of URLs and page names, MediaWiki only knows the whitespace of ASCII. The
+    wide space (U+3000), for example, is text there.
+    """
+    return not text.strip(string.whitespace)
 
 
 def is_scheme(scheme: str, slashes: bool = True) -> bool:

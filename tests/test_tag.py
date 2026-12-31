@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pytest
 
+from mwparserfromhell import parse
 from mwparserfromhell.nodes import Tag, Template, Text
 from mwparserfromhell.nodes.extras import Attribute
 
@@ -259,8 +260,9 @@ def test_padding():
     node.padding = None
     assert "" == node.padding
     assert "<ref>foobar</ref>" == node
-    with pytest.raises(ValueError):
-        node.__setattr__("padding", True)
+    for value in (True, "\u3000"):
+        with pytest.raises(ValueError):
+            node.__setattr__("padding", value)
 
 
 def test_closing_tag():
@@ -374,6 +376,17 @@ def test_get():
         node2.get("id class")
     with pytest.raises(ValueError):
         node2.get("id=foo")
+
+
+def test_wide_space():
+    """test that another space than a normal one is a part of an attribute's name"""
+    node = parse('<ref name="a"\u3000group="b">c</ref>').filter_tags()[0]
+    assert "a" == node.get("name").value
+    assert node.has("group") is False
+    assert node.has(" \u3000group\n") is True
+    assert "b" == node.get("\u3000group").value
+    node.remove(" \u3000group\n")
+    assert '<ref name="a">c</ref>' == node
 
 
 def test_add():

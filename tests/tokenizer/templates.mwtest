@@ -390,6 +390,27 @@ output: [TemplateOpen(), Text(text="foo\n  "), TemplateParamSeparator(), Text(te
 
 ---
 
+name:   newlines_wide_space
+label:  a line break and a wide space (U+3000) in the name of a template
+input:  "{{a\n\u3000|b}}{{a\u3000\n |b}}"
+output: [Text(text="{{a\n\u3000|b}}"), TemplateOpen(), Text(text="a\u3000\n "), TemplateParamSeparator(), Text(text="b"), TemplateClose()]
+
+---
+
+name:   newlines_wide_space_colon
+label:  after a line break, any space can follow if there is a colon in the name, as in a parser function or namespace
+input:  "{{#if:a\n\u3000|b=c}}{{User:d\n\xa0}}{{{{e}}:f\n\u3000|g}}{{User:h|i=j}}"
+output: [TemplateOpen(), Text(text="#if:a\n\u3000"), TemplateParamSeparator(), Text(text="b"), TemplateParamEquals(), Text(text="c"), TemplateClose(), TemplateOpen(), Text(text="User:d\n\xa0"), TemplateClose(), TemplateOpen(), TemplateOpen(), Text(text="e"), TemplateClose(), Text(text=":f\n\u3000"), TemplateParamSeparator(), Text(text="g"), TemplateClose(), TemplateOpen(), Text(text="User:h"), TemplateParamSeparator(), Text(text="i"), TemplateParamEquals(), Text(text="j"), TemplateClose()]
+
+---
+
+name:   invalid_newlines_wide_space
+label:  not without a colon, or if it is the first character, and not before other text
+input:  "{{:a\n\u3000|b}}{{User:c\nd}}{{User:e\n\u3000f}}{{g\n h}}{{i{{j}}\n\u3000|k}}"
+output: [Text(text="{{:a\n\u3000|b}}{{User:c\nd}}{{User:e\n\u3000f}}{{g\n h}}{{i"), TemplateOpen(), Text(text="j"), TemplateClose(), Text(text="\n\u3000|k}}")]
+
+---
+
 name:   invalid_blank
 label:  invalid template with no content
 input:  "{{}}"
