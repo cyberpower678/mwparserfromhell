@@ -46,6 +46,15 @@ __all__ = ["Wikicode"]
 
 FLAGS = re.IGNORECASE | re.DOTALL
 
+# What MediaWiki takes for a space in a page name, and direction marks, which it drops
+# [wikimedia/mediawiki.git]/includes/Title/TitleParser.php @ cf34ef1432
+NAME_SPACES = (
+    "_\xa0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"
+    "\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+NAME_MARKS = "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+NAME_TABLE = str.maketrans(NAME_SPACES, " " * len(NAME_SPACES), NAME_MARKS)
+
 N = TypeVar("N", bound=Node)
 
 
@@ -559,21 +568,26 @@ class Wikicode(StringMixIn):
         *other* can be any string-like object, including :class:`.Wikicode`, or
         an iterable of these. This operation is symmetric; both sides are
         adjusted. Specifically, whitespace and markup is stripped and the first
-        letter's case is normalized. Typical usage is
+        letter's case is normalized. As in MediaWiki, underscores and all kinds of
+        spaces are the same, also several in a row. Typical usage is
         ``if template.name.matches("stub"): ...``.
         """
 
         def normalize(s: str) -> str:
-            return (s[0].upper() + s[1:]).replace("_", " ") if s else s
+            s = s.translate(NAME_TABLE)
+            while "  " in s:
+                s = s.replace("  ", " ")
+            s = s.strip()
+            return s[0].upper() + s[1:] if s else s
 
-        this = normalize(self.strip_code().strip())
+        this = normalize(self.strip_code())
 
         if isinstance(other, (str, bytes, Wikicode, Node)):
-            that = parse_anything(other).strip_code().strip()
+            that = parse_anything(other).strip_code()
             return this == normalize(that)
 
         for obj in other:
-            that = parse_anything(obj).strip_code().strip()
+            that = parse_anything(obj).strip_code()
             if this == normalize(that):
                 return True
         return False
