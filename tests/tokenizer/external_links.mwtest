@@ -249,6 +249,13 @@ output: [ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkCl
 
 ---
 
+name:   more_wide_spaces
+label:  all the other ones, and what comes before or after a normal space
+input:  "http://a\vb http://a\fb http://a\u1680b http://a\u2000b http://a\u2001b http://a\u2002b http://a\u2003b http://a\u2004b http://a\u2005b http://a\u2006b http://a\u2007b http://a\u2008b http://a\u2009b http://a\u200ab http://a\u202fb http://a\u205fb [http://m  n][http://o{{p}} q]"
+output: [ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\vb "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\fb "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u1680b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2000b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2001b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2002b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2003b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2004b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2005b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2006b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2007b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2008b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u2009b "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u200ab "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u202fb "), ExternalLinkOpen(brackets=False), Text(text="http://a"), ExternalLinkClose(), Text(text="\u205fb "), ExternalLinkOpen(brackets=True), Text(text="http://m"), ExternalLinkSeparator(), Text(text=" n"), ExternalLinkClose(), ExternalLinkOpen(brackets=True), Text(text="http://o"), TemplateOpen(), Text(text="p"), TemplateClose(), ExternalLinkSeparator(), Text(text="q"), ExternalLinkClose()]
+
+---
+
 name:   not_wide_spaces
 label:  characters that MediaWiki allows in a link, although some of them count as whitespace elsewhere, and one that ends it
 input:  "http://a\u200bb http://c\u2028d http://e\x85f http://g\u2003h"
