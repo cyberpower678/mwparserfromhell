@@ -91,11 +91,9 @@ is_list_marker(Py_UCS4 this)
 static int
 is_uri_space(Py_UCS4 this)
 {
-    if (this < 128) {
-        return Py_ISSPACE(this);
-    }
-    return this == 0xA0 || this == 0x1680 || (this >= 0x2000 && this <= 0x200A) ||
-           this == 0x202F || this == 0x205F || this == 0x3000;
+    return is_space(this) || this == 0xA0 || this == 0x1680 ||
+           (this >= 0x2000 && this <= 0x200A) || this == 0x202F || this == 0x205F ||
+           this == 0x3000;
 }
 
 /*
@@ -127,9 +125,15 @@ strip_tag_name(PyObject *token, int take_attr)
             return NULL;
         }
         rstripped = PyObject_CallMethod(text, "rstrip", NULL);
+        if (rstripped && PyUnicode_GET_LENGTH(rstripped) < PyUnicode_GET_LENGTH(text) &&
+            !is_space(PyUnicode_READ_CHAR(text, PyUnicode_GET_LENGTH(rstripped)))) {
+            // Another space can only follow after a normal one
+            Py_DECREF(rstripped);
+            rstripped = PyObject_CallMethod(text, "rstrip", "s", " \t\n\r\v\f");
+        }
         Py_DECREF(text);
     } else {
-        rstripped = PyObject_CallMethod(token, "rstrip", NULL);
+        rstripped = PyObject_CallMethod(token, "rstrip", "s", " \t\n\r\v\f");
     }
     if (!rstripped) {
         return NULL;
@@ -166,7 +170,7 @@ Tokenizer_read_function_name(Tokenizer *self)
     Py_UCS4 this;
 
     while (1) {
-        while (Py_UNICODE_ISSPACE(Tokenizer_read(self, end))) {
+        while (is_space(Tokenizer_read(self, end))) {
             end++;
         }
         if (Tokenizer_read(self, end) == '#') {
@@ -1649,9 +1653,9 @@ Tokenizer_get_line_position(Tokenizer *self)
     int position = NOTHING_BEFORE;
     Py_UCS4 last = 0;
 
-    SKIP_BACKWARDS(Py_UNICODE_ISSPACE(last), SPACES_BEFORE)
+    SKIP_BACKWARDS(is_space(last), SPACES_BEFORE)
     SKIP_BACKWARDS(last == ':', COLONS_BEFORE)
-    SKIP_BACKWARDS(Py_UNICODE_ISSPACE(last), COLONS_BEFORE)
+    SKIP_BACKWARDS(is_space(last), COLONS_BEFORE)
     if (index == self->comment_end) {
         return Py_MIN(position, self->comment_position);
     }
@@ -1888,10 +1892,18 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
 {
     int first_time, escaped, at_end;
 
+    if (data->context & TAG_QUOTED && data->context & TAG_NOTE_SPACE &&
+        Py_UNICODE_ISSPACE(chunk) && !is_space(chunk)) {
+        // Another space than a normal one is a part of the next attribute's name
+        if (Tokenizer_push_tag_buffer(self, data)) {
+            return -1;
+        }
+        data->context = TAG_ATTR_READY;
+    }
     if (data->context & TAG_NAME) {
         first_time = !(data->context & TAG_NOTE_SPACE);
-        if (Py_UNICODE_ISSPACE(chunk) && !first_time) {
-            // Any whitespace ends the name, including a newline (also a marker)
+        if (is_space(chunk) && !first_time) {
+            // Plain whitespace ends the name, including a newline (also a marker)
             data->context = TAG_ATTR_READY;
             return Tokenizer_handle_tag_space(self, data, chunk);
         } else if (is_marker(chunk) || chunk == '\\' || Py_UNICODE_ISSPACE(chunk)) {
@@ -1900,7 +1912,7 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
                 return -1;
             }
             if (!at_end) {
-                // Tags must start with text, not spaces
+                // Tags must start with text, and no name has another space in it
                 Tokenizer_fail_route(self);
                 return 0;
             }
@@ -1912,7 +1924,7 @@ Tokenizer_handle_tag_data(Tokenizer *self, TagData *data, Py_UCS4 chunk)
         } else if (first_time) {
             data->context |= TAG_NOTE_SPACE;
         }
-    } else if (Py_UNICODE_ISSPACE(chunk)) {
+    } else if (is_space(chunk)) {
         return Tokenizer_handle_tag_space(self, data, chunk);
     } else if (data->context & TAG_NOTE_SPACE) {
         if (data->context & TAG_QUOTED) {
@@ -2221,15 +2233,18 @@ is_same_name(const TokenizerInput *text,
     Return whether there can be an end tag after the head for a tag like <foo>, whose
     name is at an index of the text. Without one, there is no need to read all that
     follows. The last result is kept, because there can be many of these tags.
+
+    If its contents are parsed, any space can follow after a normal one in the end tag.
 */
 static int
-Tokenizer_has_end_tag(Tokenizer *self, Py_ssize_t name, Py_ssize_t length)
+Tokenizer_has_end_tag(Tokenizer *self, Py_ssize_t name, Py_ssize_t length, int parsable)
 {
 #define READ(index) PyUnicode_READ(self->text.kind, self->text.data, index)
 
     EndTag *found = &self->other_end_tag;
     PyObject *text = self->text.object;
     Py_ssize_t size = PyUnicode_GET_LENGTH(text), index, end, i;
+    int any_space;
 
     for (i = 0; i < length; i++) {
         if (READ(name + i) >= 128) {
@@ -2247,9 +2262,15 @@ Tokenizer_has_end_tag(Tokenizer *self, Py_ssize_t name, Py_ssize_t length)
                 break;
             }
             if (READ(index + 1) == '/' &&
-                is_same_name(&self->text, name, index + 2, length) &&
-                (READ(end) == '>' || Py_UNICODE_ISSPACE(READ(end)))) {
-                break;
+                is_same_name(&self->text, name, index + 2, length)) {
+                any_space = parsable && is_space(READ(end));
+                while (end < size && (any_space ? Py_UNICODE_ISSPACE(READ(end))
+                                                : is_space(READ(end)))) {
+                    end++;
+                }
+                if (end < size && READ(end) == '>') {
+                    break;
+                }
             }
         }
         found->start = self->head;
@@ -2358,11 +2379,11 @@ Tokenizer_handle_html_end_tag(Tokenizer *self)
     PyObject *around;
     int html, inclusion;
 
-    while (!is_marker(this) && !Py_UNICODE_ISSPACE(this)) {
+    while (!is_marker(this) && !is_space(this)) {
         this = Tokenizer_read(self, ++delta);
     }
     end = self->head + delta;
-    while (Py_UNICODE_ISSPACE(this)) {
+    while (Py_UNICODE_ISSPACE(this)) { // After a normal space, there can be any other
         this = Tokenizer_read(self, ++delta);
     }
     html = this == '>' ? is_paired_html(self->text.object, self->head + 2, end) : 0;
@@ -2411,8 +2432,10 @@ Tokenizer_is_html_name(Tokenizer *self, Py_ssize_t index)
     int single;
 
     // No such name has more than 10 letters, and others can be very long
-    while (end - index <= 10 && !is_marker(this) && this != '\\' &&
-           !Py_UNICODE_ISSPACE(this)) {
+    while (end - index <= 10 && !is_marker(this) && this != '\\' && !is_space(this)) {
+        if (Py_UNICODE_ISSPACE(this)) {
+            return 1; // It cannot be the name of an extension either
+        }
         this = Tokenizer_read(self, ++end - self->head);
     }
     if (is_paired_html(self->text.object, index, end)) {
@@ -2534,7 +2557,8 @@ Tokenizer_really_parse_tag(Tokenizer *self)
             if (single) {
                 return Tokenizer_handle_single_tag_end(self);
             }
-            if (!Tokenizer_has_end_tag(self, start, PyUnicode_GET_LENGTH(name))) {
+            if (!Tokenizer_has_end_tag(
+                    self, start, PyUnicode_GET_LENGTH(name), parsable)) {
                 return Tokenizer_fail_route(self);
             }
             if (parsable) {
@@ -2577,7 +2601,7 @@ Tokenizer_handle_invalid_tag_start(Tokenizer *self)
     }
     while (1) {
         this = Tokenizer_read(self, pos);
-        if (Py_UNICODE_ISSPACE(this) || is_marker(this)) {
+        if (is_space(this) || is_marker(this)) {
             name = Textbuffer_render(buf);
             if (!name) {
                 Textbuffer_dealloc(buf);
@@ -2985,7 +3009,7 @@ Tokenizer_handle_table_style(Tokenizer *self, Py_UCS4 end_token)
                     return NULL;
                 }
             }
-            if (Py_UNICODE_ISSPACE(this) && Textbuffer_write(data->pad_first, this)) {
+            if (is_space(this) && Textbuffer_write(data->pad_first, this)) {
                 TagData_dealloc(data);
                 return NULL;
             }
@@ -3365,14 +3389,21 @@ Tokenizer_verify_safe(Tokenizer *self, uint64_t context, Py_UCS4 data)
         }
         if (context & LC_HAS_TEXT) {
             if (context & LC_FAIL_ON_TEXT) {
-                if (!Py_UNICODE_ISSPACE(data)) {
+                // With a colon, any space can follow, as in {{#if:a\n\u3000|b}}
+                if (!is_space(data) &&
+                    !(context & LC_HAS_COLON && Py_UNICODE_ISSPACE(data))) {
                     return -1;
                 }
             } else if (data == '\n') {
                 self->topstack->context |= LC_FAIL_ON_TEXT;
+            } else if (data == ':') {
+                self->topstack->context |= LC_HAS_COLON;
             }
         } else if (!Py_UNICODE_ISSPACE(data)) {
             self->topstack->context |= LC_HAS_TEXT;
+            if (data == ':' && context & LC_HAS_TEMPLATE) {
+                self->topstack->context |= LC_HAS_COLON;
+            }
         }
     } else {
         if (context & LC_FAIL_ON_EQUALS) {

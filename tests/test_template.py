@@ -1258,6 +1258,32 @@ def test_param_many_times():
     assert time.process_time() - begin < 5  # Less than 0.1 if each is looked at once
 
 
+def test_wide_space():
+    """test that another space than a normal one is a part of a parameter's name"""
+    node = parse("{{a|\u3000b=1|\u3000c=2|\n d\t=3}}").filter_templates()[0]
+    assert node.has("b") is False
+    assert node.has("\u3000b") is True
+    assert node.has("d") is True
+    assert "1" == node.get("\u3000b").value
+    node.add("b", "4")
+    assert "4" == node.get("b").value
+    node.remove("\u3000b")
+    with pytest.raises(ValueError):
+        node.remove("c")
+    assert "{{a|\u3000c=2|\n d\t=3|b=4}}" == node
+    # It is a part of a value too, so a new one does not take it over from others
+    node = parse("{{a|b=\u30001|c=\u30002}}").filter_templates()[0]
+    node.add("b", "3")
+    node.add("d", "4")
+    assert "{{a|b=\u30003|c=\u30002|d=4}}" == node
+    node = parse("{{a|b=\u3000|c=\u3000|d= 1}}").filter_templates()[0]
+    node.add("e", "2")
+    assert "{{a|b=\u3000|c=\u3000|d= 1|e=2}}" == node
+    node = parse("{{a|<!--b-->\u3000c=1}}").filter_templates()[0]
+    assert node.has("\u3000c") is True
+    assert node.has("c") is False
+
+
 def test_formatting():
     """test realistic param manipulation with complex whitespace formatting
     (assumes that parsing works correctly)"""

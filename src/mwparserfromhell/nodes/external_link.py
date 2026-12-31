@@ -32,8 +32,11 @@ if TYPE_CHECKING:
 
 __all__ = ["ExternalLink"]
 
-# What can come right after the URL as the start of the title, or no title at all
-_ENDS_URL = re.compile(r"[\s\[\]<>\"]|''|&[lg]t;|\Z")
+# What can come right after the URL as the start of the title, or no title at all.
+# These are the same spaces as in the tokenizer, and a comment does not end a URL
+_ENDS_URL = re.compile(
+    r"[\t-\r \xa0\u1680\u2000-\u200a\u202f\u205f\u3000\[\]>\"]|<(?!!--)|''|&[lg]t;|\Z"
+)
 
 
 class ExternalLink(Node):

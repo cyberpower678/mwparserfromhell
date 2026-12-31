@@ -72,5 +72,9 @@ def test_showkey():
     assert node1.showkey is True
     node1.showkey = ""
     assert node1.showkey is False
-    with pytest.raises(ValueError):
-        node2.__setattr__("showkey", False)
+    node1 = Parameter(wraptext(" 1\n"), wraptext("foo"), showkey=False)
+    assert node1.showkey is False
+    node3 = Parameter(wraptext("\u30001"), wraptext("foo"))
+    for node in (node2, node3):
+        with pytest.raises(ValueError):
+            node.__setattr__("showkey", False)

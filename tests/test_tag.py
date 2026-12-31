@@ -419,8 +419,16 @@ def test_padding():
     node.padding = None
     assert "" == node.padding
     assert "<ref>foobar</ref>" == node
+    end = parse("a</b \u3000>").filter_tags()[0]
+    assert " \u3000" == end.padding
+    end.padding = "\n\xa0"
+    assert "</b\n\xa0>" == end
+    for value in (True, "\u3000", "\u3000 ", " a"):
+        for tag in (node, end):
+            with pytest.raises(ValueError):
+                tag.__setattr__("padding", value)
     with pytest.raises(ValueError):
-        node.__setattr__("padding", True)
+        node.padding = " \u3000"  # In a start tag, this would be an attribute
 
 
 def test_closing_tag():
@@ -626,6 +634,17 @@ def test_get():
         node2.get("id class")
     with pytest.raises(ValueError):
         node2.get("id=foo")
+
+
+def test_wide_space():
+    """test that another space than a normal one is a part of an attribute's name"""
+    node = parse('<ref name="a"\u3000group="b">c</ref>').filter_tags()[0]
+    assert "a" == node.get("name").value
+    assert node.has("group") is False
+    assert node.has(" \u3000group\n") is True
+    assert "b" == node.get("\u3000group").value
+    node.remove(" \u3000group\n")
+    assert '<ref name="a">c</ref>' == node
 
 
 def test_add():

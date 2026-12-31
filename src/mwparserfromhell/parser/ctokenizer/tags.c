@@ -182,15 +182,16 @@ typedef struct {
 /* Names */
 
 /*
-    Return the length of the name of a tag. An end tag can have spaces after it.
+    Return the length of the name of a tag. An end tag can have spaces after it. The
+    first of them is a plain one, and any other can follow after that.
 */
 Py_ssize_t
 get_name_length(PyObject *text)
 {
-    Py_ssize_t length = PyUnicode_GET_LENGTH(text);
+    Py_ssize_t length = 0, end = PyUnicode_GET_LENGTH(text);
 
-    while (length > 0 && Py_UNICODE_ISSPACE(PyUnicode_READ_CHAR(text, length - 1))) {
-        length--;
+    while (length < end && !is_space(PyUnicode_READ_CHAR(text, length))) {
+        length++;
     }
     return length;
 }

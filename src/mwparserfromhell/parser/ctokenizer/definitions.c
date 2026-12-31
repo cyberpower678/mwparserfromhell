@@ -294,7 +294,7 @@ is_end_tag(const TokenizerInput *text, Py_ssize_t index, int separate)
             return 0;
         }
     }
-    while (Py_UNICODE_ISSPACE(READ(index))) {
+    while (is_space(READ(index))) {
         index++;
     }
     return READ(index) == '>';

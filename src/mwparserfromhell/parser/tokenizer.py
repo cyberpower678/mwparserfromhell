@@ -23,10 +23,12 @@ from __future__ import annotations
 import html.entities
 import math
 import re
+import string
 from enum import Enum, IntEnum
 from typing import ClassVar, Literal, overload
 
 from ..definitions import (
+    get_end_tag_name,
     get_html_tag,
     is_inclusion,
     is_paired_html,
@@ -36,6 +38,7 @@ from ..definitions import (
     is_separate,
     is_single,
     is_single_only,
+    is_space,
 )
 from . import contexts, styles, tags, tokens
 from .errors import ParserError
@@ -134,7 +137,7 @@ class Tokenizer:
     uri_entity = re.compile(
         r"&(?:([lg]t)|nbsp|#x0*(?:3[CEce]|[Aa]0)|#0*(?:6[02]|160));"
     )
-    tag_splitter = re.compile(r"([\s\"\'\\]+)")
+    tag_splitter = re.compile(r"([\s\"\'\\]+)", flags=re.ASCII)
     spaces = re.compile(r"[ \t\r\f\v]+")
 
     def __init__(self):
@@ -347,9 +350,9 @@ class Tokenizer:
         position = LinePosition.NOTHING
         index = self._head
         for can_skip, skipped in (
-            (str.isspace, LinePosition.SPACES),
+            (is_space, LinePosition.SPACES),
             (":".__eq__, LinePosition.COLONS),
-            (str.isspace, LinePosition.COLONS),
+            (is_space, LinePosition.COLONS),
         ):
             while index not in (0, self._comment_end):
                 last = self._text[index - 1]
@@ -398,7 +401,7 @@ class Tokenizer:
         while (this := self._read(len(parts))) not in ends:
             parts.append(this)
             if this == ":":
-                name = "".join(parts[start:-1]).lstrip()
+                name = "".join(parts[start:-1]).lstrip(string.whitespace)
                 # Every wiki has other ones with a "#", so any name will do there:
                 if name.startswith("#") or is_parser_function(name):
                     return parts
@@ -1092,11 +1095,17 @@ class Tokenizer:
         for chunk in self.tag_splitter.split(text):
             if not chunk:
                 continue
+            closed = data.context & data.CX_QUOTED and data.context & data.CX_NOTE_SPACE
+            if closed and chunk[0].isspace() and not is_space(chunk):
+                # Another space than a normal one is a part of the next attribute's name
+                self._push_tag_buffer(data)
+                data.context = data.CX_ATTR_READY
             if data.context & data.CX_NAME:
-                if chunk in self.MARKERS or chunk == "\\" or chunk.isspace():
-                    self._fail_route()  # Tags must start with text, not spaces
+                if chunk in self.MARKERS or chunk == "\\" or re.search(r"\s", chunk):
+                    # Tags must start with text, and no name has another space in it
+                    self._fail_route()
                 data.context = data.CX_NOTE_SPACE
-            elif chunk.isspace():
+            elif is_space(chunk):
                 self._handle_tag_space(data, chunk)
                 continue
             elif data.context & data.CX_NOTE_SPACE:
@@ -1168,7 +1177,7 @@ class Tokenizer:
         """Handle the ending of a closing tag (``</foo>``)."""
 
         def strip(tok):
-            return tok.text.rstrip().lower()
+            return get_end_tag_name(tok.text).lower()
 
         closing = self._pop()
         if len(closing) != 1 or (
@@ -1184,7 +1193,7 @@ class Tokenizer:
         """Handle the body of an HTML tag that is parser-blacklisted."""
 
         def strip(text):
-            return text.rstrip().lower()
+            return text.rstrip(string.whitespace).lower()
 
         while True:
             this, nxt = self._read(), self._read(1)
@@ -1193,7 +1202,7 @@ class Tokenizer:
             elif this == "<" and nxt == "/":
                 self._head += 2
                 length = 1
-                while isinstance(this := self._read(length), str) and this.isspace():
+                while isinstance(this := self._read(length), str) and is_space(this):
                     length += 1  # There can be line ends after the name
                 name = "".join(self._text[self._head : self._head + length])
                 if this != ">" or strip(name) != strip(self._stack[1].text):
@@ -1222,7 +1231,11 @@ class Tokenizer:
                 return False
         except IndexError:
             return False
-        return "".join(self._text[index + 2 : end]).rstrip().lower() == name
+        found = "".join(self._text[index + 2 : end])
+        if is_separate(name) or not is_parsable(name):
+            # MediaWiki cuts these out, and only knows the whitespace of ASCII there
+            return found.rstrip(string.whitespace).lower() == name
+        return get_end_tag_name(found).lower() == name
 
     def _find_end_tag(self, name):
         """Return the index of the first end tag like ``</ref>`` after the head.
@@ -1277,13 +1290,14 @@ class Tokenizer:
         ):
             name += this
             delta += 1
-        if this != ">" or not is_paired_html(name.rstrip()):
+        stripped = get_end_tag_name(name)
+        if this != ">" or not is_paired_html(stripped):
             return False
         if (
             self._context & contexts.TAG_BODY
             and self._last_html_tag is None
             and len(self._stacks) > 1
-            and self._stacks[-2][5] == name.rstrip().lower()
+            and self._stacks[-2][5] == stripped.lower()
             and not is_inclusion(self._stack[1].text)
         ):
             # In <code><foo></code>, <foo> is text, even if there is a </foo> further on
@@ -1300,7 +1314,8 @@ class Tokenizer:
         """Return whether the name of an HTML tag is at an index of the text."""
         # No such name has more than 10 letters, and others can be very long
         name = self.tag_splitter.split(self._text[index][:11])[0]
-        return is_paired_html(name) or is_single(name)
+        # With another space in it, it cannot be the name of an extension either
+        return is_paired_html(name) or is_single(name) or bool(re.search(r"\s", name))
 
     def _is_tag_broken(self, index):
         """Return whether the ``<`` at the head cannot be in the tag that is parsed.
@@ -1685,12 +1700,20 @@ class Tokenizer:
                 return True
             if context & contexts.HAS_TEXT:
                 if context & contexts.FAIL_ON_TEXT:
-                    if this is END or not this.isspace():
+                    # With a colon, any space can follow, as in {{#if:a\n\u3000|b}}
+                    if this is END or not (
+                        is_space(this)
+                        or (context & contexts.HAS_COLON and this.isspace())
+                    ):
                         return False
                 elif this == "\n":
                     self._context |= contexts.FAIL_ON_TEXT
+                elif this == ":":
+                    self._context |= contexts.HAS_COLON
             elif this is END or not this.isspace():
                 self._context |= contexts.HAS_TEXT
+                if this == ":" and context & contexts.HAS_TEMPLATE:
+                    self._context |= contexts.HAS_COLON
             return True
         if context & contexts.TAG_CLOSE:
             return this != "<"

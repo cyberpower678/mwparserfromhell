@@ -618,6 +618,9 @@ def test_matches():
     assert code5.matches("") is True
     assert code5.matches("<!-- nothing -->") is True
     assert code5.matches(("a", "b", "")) is True
+    for space in ("\n ", "\t"):
+        code6 = parse(f"{{{{foo bar{space}|baz}}}}")
+        assert code6.filter_templates()[0].name.matches("Foo bar") is True
 
 
 @pytest.mark.parametrize("name", ["#invoke:Foo", "#if:", ":Foo", "*foo", ";foo", "foo"])
@@ -636,7 +639,8 @@ def test_matches_itself(name):
     [
         " ",
         "_",
-        *"\xa0\u1680\u180e\u2000\u200a\u2028\u2029\u202f\u205f\u3000",
+        *"\xa0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008",
+        *"\u2009\u200a\u2028\u2029\u202f\u205f\u3000",
         "&nbsp;",
         " _\u3000",
     ],
@@ -649,7 +653,7 @@ def test_matches_spaces(space):
     assert parse(f"foo{space}bar").matches("foobar") is False
 
 
-@pytest.mark.parametrize("mark", "\u200e\u200f\u202a\u202e")
+@pytest.mark.parametrize("mark", "\u200e\u200f\u202a\u202b\u202c\u202d\u202e")
 def test_matches_direction_marks(mark):
     """test that Wikicode.matches() ignores the same marks as MediaWiki"""
     assert parse(f"{mark}foo {mark} bar{mark}").matches("Foo bar") is True

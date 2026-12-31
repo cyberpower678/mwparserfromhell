@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ...definitions import is_space
 from ...string_mixin import StringMixIn
 from ...utils import parse_anything
 
@@ -77,7 +78,7 @@ class Attribute(StringMixIn):
         if not value:
             return None
         val = "".join(str(node) for node in value.filter_text(recursive=False))
-        if not any(char.isspace() for char in val):
+        if not any(is_space(char) for char in val):
             return None
         if "'" in val and '"' not in val:
             return '"'
@@ -106,7 +107,7 @@ class Attribute(StringMixIn):
             setattr(self, attr, "")
         else:
             value = str(value)
-            if not value.isspace():
+            if not is_space(value):
                 raise ValueError("padding must be entirely whitespace")
             setattr(self, attr, value)
 

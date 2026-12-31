@@ -136,6 +136,31 @@ def test_new_title(title):
     assert "[http://a.b d]" == code2
     node3.title = str(node3.title).strip()
     assert "http://a.b" == parse(str(code3)).filter_external_links()[0].url
+    for new in ("'d", "\u2028d", "\x85d", "<!-- d -->e"):
+        node3.title = new  # These do not end a URL
+        assert "http://a.b" == parse(str(code3)).filter_external_links()[0].url
+    node3.title = " d"
+    assert "[http://a.b d]" == code3
+    node3.title = ""
+    assert "[http://a.b]" == code3
+
+
+@pytest.mark.parametrize(
+    "space",
+    [
+        *"\t\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008",
+        *"\u2009\u200a\u202f\u205f\u3000",
+    ],
+)
+def test_space_before_title(space):
+    """test that each space ends the URL, and stays the only one before the title"""
+    text = f"[http://a.b{space}c]"
+    code = parse(text)
+    node = code.filter_external_links()[0]
+    assert "http://a.b" == node.url
+    assert text == code
+    node.title = str(node.title)
+    assert text == code
 
 
 def test_brackets():

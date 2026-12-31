@@ -39,7 +39,7 @@ from itertools import groupby
 from math import inf
 from typing import ClassVar
 
-from ..definitions import is_paired_html, is_parsable, is_separate
+from ..definitions import get_end_tag_name, is_paired_html, is_parsable, is_separate
 from . import tokens
 
 __all__ = ["Mark", "read_styles"]
@@ -293,7 +293,8 @@ class _StyleReader:
         """Return whether a tag has lines of its own. It starts or ends at *index*."""
         if self._source[index].wiki_markup is not None:
             return True  # Only tables, rows, and cells have contents and wiki markup
-        name = self._source[index + 1].text.rstrip()  # An end tag can have spaces here
+        # An end tag can have spaces here
+        name = get_end_tag_name(self._source[index + 1].text)
         return is_separate(name) or not is_parsable(name)
 
     def _handle_tag_open_open(self, token, index):
@@ -334,7 +335,7 @@ class _StyleReader:
         if self._has_lines(index):
             self._handle_close(token, index)
             return index + 3
-        name = self._source[index + 1].text.rstrip().lower()
+        name = get_end_tag_name(self._source[index + 1].text).lower()
         is_cell = name in ("caption", "td", "th")
         return self._note_close(index, index + 3, _CLOSE_CELL if is_cell else _CLOSE)
 

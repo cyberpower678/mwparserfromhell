@@ -21,10 +21,11 @@
 from __future__ import annotations
 
 import re
+import string
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from ..definitions import is_paired_html, is_visible
+from ..definitions import is_paired_html, is_space, is_visible
 from ..utils import parse_anything
 from ._base import Node
 from .comment import Comment
@@ -311,7 +312,10 @@ class Tag(Node):
             self._padding = ""
         else:
             value = str(value)
-            if not value.isspace():
+            # In an end tag without a start tag, any space can follow a normal one. In
+            # other tags, it would be an attribute
+            checked = value[0] if self.invalid and value.isspace() else value
+            if not is_space(checked):
                 raise ValueError("padding must be entirely whitespace")
             self._padding = value
 
@@ -390,11 +394,14 @@ class Tag(Node):
     def has(self, name: str | Attribute | Wikicode) -> bool:
         """Return whether any attribute in the tag has the given *name*.
 
+        Plain whitespace around the name is ignored. As in MediaWiki, a no-break
+        space or a wide one is a part of the name.
+
         Note that a tag may have multiple attributes with the same name, but
         only the last one is read by the MediaWiki parser.
         """
         for attr in self.attributes:
-            if attr.name == name.strip():
+            if attr.name == name.strip(string.whitespace):
                 return True
         return False
 
@@ -404,10 +411,11 @@ class Tag(Node):
         The returned object is a :class:`.Attribute` instance. Raises
         :exc:`ValueError` if no attribute has this name. Since multiple
         attributes can have the same name, we'll return the last match, since
-        all but the last are ignored by the MediaWiki parser.
+        all but the last are ignored by the MediaWiki parser. Spaces around the
+        name are treated as in :meth:`has`.
         """
         for attr in reversed(self.attributes):
-            if attr.name == name.strip():
+            if attr.name == name.strip(string.whitespace):
                 return attr
         raise ValueError(name)
 
@@ -449,7 +457,11 @@ class Tag(Node):
 
         Raises :exc:`ValueError` if none were found.
         """
-        attrs = [attr for attr in self.attributes if attr.name == name.strip()]
+        attrs = [
+            attr
+            for attr in self.attributes
+            if attr.name == name.strip(string.whitespace)
+        ]
         if not attrs:
             raise ValueError(name)
         for attr in attrs:

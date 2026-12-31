@@ -55,6 +55,7 @@ from ..definitions import (
     HTML_FORMATTING,
     HTML_INLINE,
     HTML_OPTIONAL,
+    get_end_tag_name,
     is_paired_html,
 )
 from . import tokens
@@ -367,7 +368,7 @@ class _TagReader:
         if token.wiki_markup is not None:
             return None
         # An end tag can have spaces after its name
-        name = self.source[index + 1].text.rstrip().lower()
+        name = get_end_tag_name(self.source[index + 1].text).lower()
         return name if is_paired_html(name) else None
 
     def _handle_tag_open_open(self, token, index):
@@ -725,7 +726,7 @@ class _TagWriter:
             return
         source, index = self._reader.source, tag.before[0]
         text = source[index + 1].text
-        name = text.rstrip()
+        name = get_end_tag_name(text)
         source[index] = tokens.TagOpenOpen(invalid=True)
         source[index + 1] = tokens.Text(text=name)
         source[index + 2] = tokens.TagCloseSelfclose(

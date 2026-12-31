@@ -30,7 +30,11 @@ To see what is new in MediaWiki, run scripts/compare_definitions.py.
 
 from __future__ import annotations
 
+import re
+import string
+
 __all__ = [
+    "get_end_tag_name",
     "get_html_tag",
     "is_inclusion",
     "is_paired_html",
@@ -40,6 +44,7 @@ __all__ = [
     "is_separate",
     "is_single",
     "is_single_only",
+    "is_space",
     "is_visible",
 ]
 
@@ -260,6 +265,25 @@ def is_paired_html(tag: str) -> bool:
 def is_inclusion(tag: str) -> bool:
     """Return whether the given *tag* is one like ``<includeonly>``."""
     return tag.lower() in INCLUSION_TAGS
+
+
+def is_space(text: str) -> bool:
+    """Return whether *text* is whitespace around markup.
+
+    Outside of URLs and page names, MediaWiki only knows the whitespace of ASCII. The
+    wide space (U+3000), for example, is text there.
+    """
+    return not text.strip(string.whitespace)
+
+
+def get_end_tag_name(text: str) -> str:
+    """Return the name of a tag from the *text* of its end tag, like ``</b >``.
+
+    It ends at the first whitespace of ASCII, and any other can follow after that. If
+    something else follows, this is the whole text, which is not the name of any tag.
+    """
+    name = re.split(r"\s", text, maxsplit=1, flags=re.ASCII)[0]
+    return text if text[len(name) :].strip() else name
 
 
 def is_scheme(scheme: str, slashes: bool = True) -> bool:

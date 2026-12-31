@@ -35,6 +35,10 @@ Existing code can notice some of these changes:
   follows them is not in their contents.
 - The title of an external link can start with a space of another kind, like
   the wide one (U+3000), because the URL ends there now.
+- Such a space is a part of the names of parameters and attributes, so ``has("bar")``
+  is false for ``{{foo|\u3000bar=baz}}``. After a line end in the name of a template,
+  like in ``{{foo\n\u3000|bar}}``, it makes the template text, unless there is a colon in
+  the name. Both are as in MediaWiki.
 - The first argument of a parser function is read like the others, so
   ``{{#if:http://example.com|a}}`` has an external link in it.
 - ``strip_code()`` keeps line ends inside of tags, links, and table cells, so
@@ -108,6 +112,9 @@ All changes:
   with ``#``, ``:``, ``*``, or ``;``, like ``#invoke:Foo``. (#231, #287)
 - Fix ``Wikicode.matches()`` not knowing most of the spaces that MediaWiki allows in
   page names, like the no-break space, and several spaces or underscores in a row.
+- Fix tags, table markup, and names of parameters being found next to other spaces than
+  those of ASCII, like the wide one (U+3000), and templates with such a space after a
+  line end in their name. MediaWiki takes these for text there.
 - Fix ``Wikicode.strip_code()`` joining words that only a line end separates,
   like the cells of a table.
 - Fix ``Template.add()`` putting a parameter next to the first one with the

@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import re
+import string
 from typing import TYPE_CHECKING, Any
 
 from ...string_mixin import StringMixIn
@@ -55,7 +56,7 @@ class Parameter(StringMixIn):
     @staticmethod
     def can_hide_key(key: Any) -> re.Match | None:
         """Return whether or not the given key can be hidden."""
-        return re.match(r"[1-9][0-9]*$", str(key).strip())
+        return re.match(r"[1-9][0-9]*$", str(key).strip(string.whitespace))
 
     @property
     def name(self) -> Wikicode:

@@ -110,18 +110,19 @@ class Template(Node):
     def _clean_name(name: Any) -> str:
         """Return the *name* of a parameter as MediaWiki reads it.
 
-        This is without any comments in it and without whitespace around it.
+        This is without any comments in it and without whitespace around it. Another
+        space, like the wide one (U+3000), is a part of the name.
         """
         name = str(name)
         start = name.find("<!--")
         if start < 0:
-            return name.strip()
+            return name.strip(whitespace)
         parts, end = [], 0
         while start >= 0 and (stop := name.find("-->", start + 4)) >= 0:
             parts.append(name[end:start])
             end = stop + 3
             start = name.find("<!--", end)
-        return ("".join(parts) + name[end:]).strip()
+        return ("".join(parts) + name[end:]).strip(whitespace)
 
     @classmethod
     def _surface_escape(cls, code: Wikicode, char: str) -> Wikicode:
@@ -283,7 +284,7 @@ class Template(Node):
                 continue
             text = str(param.name if use_names else param.value)
             before, after = self._get_spacing(text)
-            if before or text.strip():
+            if before or text.strip(whitespace):
                 # The space in front of an empty value is often left out
                 before_theories[before] += 1
             elif after and "\n" not in after:
@@ -446,6 +447,9 @@ class Template(Node):
     def has(self, name: str | Any, ignore_empty: bool = False) -> bool:
         """Return ``True`` if any parameter in the template is named *name*.
 
+        Plain whitespace around the name is ignored. As in MediaWiki, a no-break
+        space or a wide one is a part of the name.
+
         With *ignore_empty*, ``False`` will be returned even if the template
         contains a parameter with the name *name*, if the parameter's value
         is empty. Note that a template may have multiple parameters with the
@@ -477,7 +481,8 @@ class Template(Node):
         :exc:`ValueError` if no parameter has this name. If *default* is set,
         returns that instead. Since multiple parameters can have the same name,
         we'll return the last match, since the last parameter is the only one
-        read by the MediaWiki parser.
+        read by the MediaWiki parser. Spaces around the name are treated as in
+        :meth:`has`.
         """
         name = self._clean_name(name)
         for param in reversed(self.params):
