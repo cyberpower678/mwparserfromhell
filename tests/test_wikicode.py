@@ -611,10 +611,10 @@ def test_matches():
     assert code2.matches(["StuB", "sTUb", "foo", "bar", "Stub"]) is True
     assert code3.matches("hello world!") is True
     assert code3.matches("hello_world!") is True
-    assert code3.matches("hello__world!") is False
+    assert code3.matches("hello__world!") is True
     assert code4.matches("World,_hello?") is True
     assert code4.matches("World, hello?") is True
-    assert code4.matches("World,  hello?") is False
+    assert code4.matches("World,  hello?") is True
     assert code5.matches("") is True
     assert code5.matches("<!-- nothing -->") is True
     assert code5.matches(("a", "b", "")) is True
@@ -629,6 +629,38 @@ def test_matches_itself(name):
         assert this.matches(f" {name}\n") is True
         assert this.matches(["bar", name]) is True
         assert this.matches(name + "bar") is False
+
+
+@pytest.mark.parametrize(
+    "space",
+    [
+        " ",
+        "_",
+        *"\xa0\u1680\u180e\u2000\u200a\u2028\u2029\u202f\u205f\u3000",
+        "&nbsp;",
+        " _\u3000",
+    ],
+)
+def test_matches_spaces(space):
+    """test that Wikicode.matches() knows the spaces that MediaWiki does"""
+    for text in (f"foo{space}bar", f"{space}foo{space}{space}bar{space}\n"):
+        assert parse(text).matches("Foo bar") is True
+        assert parse("Foo bar").matches(text) is True
+    assert parse(f"foo{space}bar").matches("foobar") is False
+
+
+@pytest.mark.parametrize("mark", "\u200e\u200f\u202a\u202e")
+def test_matches_direction_marks(mark):
+    """test that Wikicode.matches() ignores the same marks as MediaWiki"""
+    assert parse(f"{mark}foo {mark} bar{mark}").matches("Foo bar") is True
+    assert parse(mark).matches("") is True
+
+
+@pytest.mark.parametrize("char", "\t\x85\xad\u200b\u200d\u2060\ufeff")
+def test_matches_no_space(char):
+    """test characters that MediaWiki does not take for a space in a page name"""
+    assert parse(f"foo{char}bar").matches("foo bar") is False
+    assert parse(f"foo{char}bar").matches("foobar") is False
 
 
 def test_filter_family():

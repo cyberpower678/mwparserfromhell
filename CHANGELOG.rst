@@ -106,6 +106,8 @@ All changes:
   replaced. Values that cannot be parsed raise a ``ValueError`` there too.
 - Fix ``Wikicode.matches()`` not matching a name with its own text if it starts
   with ``#``, ``:``, ``*``, or ``;``, like ``#invoke:Foo``. (#231, #287)
+- Fix ``Wikicode.matches()`` not knowing most of the spaces that MediaWiki allows in
+  page names, like the no-break space, and several spaces or underscores in a row.
 - Fix ``Wikicode.strip_code()`` joining words that only a line end separates,
   like the cells of a table.
 - Fix ``Template.add()`` putting a parameter next to the first one with the
